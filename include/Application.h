@@ -12,8 +12,7 @@
 #include "Utilisateur.h"
 
 // Interface console du programme : menus, saisies et affichages.
-// Toute la logique (droits admin, base de donnees) est dans les classes *Manager,
-// pour pouvoir la reutiliser plus tard dans le site web.
+// Toute la logique (droits admin, base de donnees) est dans les classes *Manager.
 class Application {
 private:
     UtilisateurManager m_utilisateurs;

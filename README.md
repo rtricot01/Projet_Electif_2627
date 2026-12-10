@@ -3,47 +3,7 @@
 Gestion du club (C++17, POO) : membres, equipes, entrainements avec validation des presences
 par QR code, et matchs (CFE / ACAD) avec le detail du score.
 
-Deux programmes partagent les memes classes :
-- **`site`** : le site web (serveur C++ + pages dans `web/`), pense pour le telephone ;
-- **`app`** : le programme console.
-
-## Site web
-
-### Lancer le site sur son ordinateur
-
-1. Creer un fichier `.env` a la racine (il n'est jamais envoye sur GitHub) :
-   ```
-   DATABASE_URL=postgresql://utilisateur:motdepasse@hote/base?sslmode=require
-   ```
-2. Compiler (cible `site`), puis dans VS Code lancer la configuration **Lancer le site web**.
-3. Ouvrir http://localhost:8080 dans le navigateur.
-
-La camera (scan des QR codes) ne fonctionne qu'en HTTPS ou sur `localhost` : pour tester le scan
-avec un telephone, utilisez le site deploye sur Railway, ou la saisie manuelle du code.
-
-### Mettre le site en ligne sur Railway
-
-1. Sur railway.com : *New Project > Deploy from GitHub repo* et choisir ce depot.
-   Railway trouve le `Dockerfile` et le fichier `railway.json` tout seul.
-2. Dans l'onglet *Variables* du service, ajouter `DATABASE_URL` (adresse Neon, celle avec `-pooler`).
-3. Dans *Settings* : choisir une region europeenne (proche de la base Neon a Francfort),
-   puis *Networking > Generate Domain* pour obtenir l'adresse https du site.
-4. Dans les reglages du compte Railway, fixer une limite de depenses (*Usage limits*).
-
-A chaque `push` sur la branche choisie, Railway recompile et redeploie le site.
-
-### Organisation du site
-
-| Fichier | Role |
-|---|---|
-| `src/main_site.cpp` | demarrage : lit `DATABASE_URL` et `PORT`, cree les tables, lance le serveur |
-| `ServeurWeb` | routes de l'API JSON (`/api/...`), cookies de session, erreurs |
-| `Session` | sessions de connexion (jeton secret dans un cookie, empreinte SHA-256 dans la base) |
-| `web/index.html`, `web/app.js`, `web/style.css` | pages du site (sans framework) |
-| `web/vendor/html5-qrcode.min.js` | lecture des QR codes avec la camera (licence Apache 2.0) |
-
-Securite : mots de passe haches (bcrypt), cookie `HttpOnly` + `SameSite`, en-tete `X-ASV` exige
-sur toutes les modifications (protection CSRF), droits admin verifies par les classes `*Manager`.
+Version **console uniquement** : tout se fait dans le terminal (programme `app`).
 
 ## Lancer le programme console
 
@@ -55,9 +15,8 @@ sur toutes les modifications (protection CSRF), droits admin verifies par les cl
    (elle est prioritaire sur le fichier) :
    - PowerShell : `$env:DATABASE_URL="postgresql://utilisateur:motdepasse@hote/base?sslmode=require"`
    - bash : `export DATABASE_URL="postgresql://utilisateur:motdepasse@hote/base?sslmode=require"`
-2. Compiler avec CMake (les dependances `libpqxx`, `nayuki-qr-code-generator`, `cpp-httplib` et
-   `nlohmann-json` sont installees par vcpkg ; sous Linux : paquets `libpqxx-dev`, `libqrcodegencpp-dev`,
-   `libcpp-httplib-dev`, `nlohmann-json3-dev`).
+2. Compiler avec CMake (les dependances `libpqxx` et `nayuki-qr-code-generator` sont installees
+   par vcpkg ; sous Linux : paquets `libpqxx-dev` et `libqrcodegencpp-dev`).
 3. Lancer `app`. Les tables sont creees automatiquement au demarrage.
 
 ## Comptes des joueurs
@@ -88,13 +47,12 @@ sur toutes les modifications (protection CSRF), droits admin verifies par les cl
 | `Application` | menus de la console |
 | `Init` | creation des tables |
 
-Les regles (droits admin, verifications) sont dans les classes `*Manager`, pas dans les menus :
-le futur site web pourra les reutiliser telles quelles.
+Les regles (droits admin, verifications) sont dans les classes `*Manager`, pas dans les menus.
 
 ## Inscriptions aux seances
 
 - Chaque seance a un nombre de places (50 par defaut, modifiable). Quand c'est complet, les joueurs
-  ne peuvent plus s'inscrire ; un admin peut toujours ajouter ou retirer des joueurs (page *Inscrits*).
+  ne peuvent plus s'inscrire ; un admin peut toujours ajouter ou retirer des joueurs (menu *Entrainements*).
 - Type de seance, choisi par l'admin :
   - **Ouverte a tous** ;
   - **Semaine A** : les joueurs loisirs s'inscrivent des la creation, les joueurs competition
@@ -108,5 +66,4 @@ le futur site web pourra les reutiliser telles quelles.
 - Au debut de l'entrainement, le responsable (admin) ouvre *Entrainements > Scanner les QR codes*
   et scanne le QR code de chaque joueur. Le programme affiche `presents / inscrits`.
 - En console, le contenu du QR code est saisi au clavier : une appli de scan sur telephone
-  ou une douchette USB peut le "taper". La lecture directe par la camera du telephone
-  sera ajoutee avec le site web.
+  ou une douchette USB peut le "taper".

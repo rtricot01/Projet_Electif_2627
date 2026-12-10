@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # ---------------------------------------------------------------- dependances
 
-# libpqxx : fichier de config CMake avec vcpkg (Windows), pkg-config sous Linux (Debian/Ubuntu, Docker).
+# libpqxx : fichier de config CMake avec vcpkg (Windows), pkg-config sous Linux (Debian/Ubuntu).
 find_package(libpqxx CONFIG QUIET)
 if(NOT TARGET libpqxx::pqxx)
     find_package(PkgConfig REQUIRED)
@@ -15,7 +15,6 @@ if(NOT TARGET libpqxx::pqxx)
 endif()
 
 # ---------------------------------------------------------------- coeur commun
-# Les classes metier sont partagees par le programme console et par le site web.
 
 add_library(asvolley_core STATIC
     src/Init.cpp
@@ -27,7 +26,6 @@ add_library(asvolley_core STATIC
     src/Entrainement.cpp
     src/Match.cpp
     src/QrCode.cpp
-    src/Session.cpp
 )
 target_include_directories(asvolley_core PUBLIC include)
 target_link_libraries(asvolley_core PUBLIC libpqxx::pqxx)
@@ -64,19 +62,3 @@ endif()
 
 add_executable(app src/main.cpp src/Application.cpp)
 target_link_libraries(app PRIVATE asvolley_core)
-
-# ---------------------------------------------------------------- site web
-
-# cpp-httplib (serveur HTTP) et nlohmann-json (JSON) : vcpkg sous Windows,
-# paquets libcpp-httplib-dev et nlohmann-json3-dev sous Linux.
-find_package(nlohmann_json CONFIG REQUIRED)
-find_package(httplib CONFIG QUIET)
-if(NOT TARGET httplib::httplib)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(HTTPLIB REQUIRED IMPORTED_TARGET cpp-httplib)
-    add_library(httplib::httplib ALIAS PkgConfig::HTTPLIB)
-endif()
-find_package(Threads REQUIRED)
-
-add_executable(site src/main_site.cpp src/ServeurWeb.cpp)
-target_link_libraries(site PRIVATE asvolley_core httplib::httplib nlohmann_json::nlohmann_json Threads::Threads)

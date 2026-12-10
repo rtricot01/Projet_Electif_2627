@@ -50,7 +50,7 @@ public:
 
     // La photo est stockee directement dans la base (les photos ne sont pas en ligne).
     void definirPhoto(const Utilisateur& auteur, int equipeId, const std::string& cheminFichier);
-    // Meme chose a partir du contenu de l'image (envoi depuis le site web).
+    // Meme chose a partir du contenu de l'image (deja chargee en memoire).
     void definirPhotoDepuisOctets(const Utilisateur& auteur, int equipeId, const std::string& contenu);
     // Contenu de la photo (rien si l'equipe n'a pas de photo).
     std::optional<std::string> photo(int equipeId);
