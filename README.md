@@ -47,8 +47,12 @@ sur toutes les modifications (protection CSRF), droits admin verifies par les cl
 
 ## Lancer le programme console
 
-1. Definir l'adresse de la base PostgreSQL (Neon) dans la variable `DATABASE_URL`
-   (elle n'est **jamais** ecrite dans le code, le depot est public) :
+1. Donner l'adresse de la base PostgreSQL (Neon) au programme (elle n'est **jamais** ecrite
+   dans le code, le depot est public). Le plus simple : un fichier `.env` a la racine du projet
+   (ignore par Git, chacun cree le sien) contenant la ligne
+   `DATABASE_URL=postgresql://utilisateur:motdepasse@hote/base?sslmode=require`.
+   Le programme le trouve tout seul, meme lance depuis `build/Debug`. On peut aussi utiliser la variable d'environnement
+   (elle est prioritaire sur le fichier) :
    - PowerShell : `$env:DATABASE_URL="postgresql://utilisateur:motdepasse@hote/base?sslmode=require"`
    - bash : `export DATABASE_URL="postgresql://utilisateur:motdepasse@hote/base?sslmode=require"`
 2. Compiler avec CMake (les dependances `libpqxx`, `nayuki-qr-code-generator`, `cpp-httplib` et
