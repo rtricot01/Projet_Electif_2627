@@ -20,7 +20,7 @@ qrcodegen::QrCode fabriquer(const string& texte)
 {
     return qrcodegen::QrCode::encodeText(texte.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
 }
-} // namespace
+}
 
 bool QrCode::disponible() { return true; }
 
@@ -28,8 +28,6 @@ void QrCode::afficher(const string& texte, ostream& sortie)
 {
     const qrcodegen::QrCode qr = fabriquer(texte);
     const int marge = 2;
-    // Dans une console a fond sombre, on dessine les cases claires en blanc
-    // pour que le telephone voie un QR code "noir sur blanc".
     for (int y = -marge; y < qr.getSize() + marge; ++y) {
         for (int x = -marge; x < qr.getSize() + marge; ++x) {
             sortie << (qr.getModule(x, y) ? "  " : "██");
@@ -70,7 +68,7 @@ bool QrCode::exporterSvg(const string& texte, const string& cheminFichier)
     return true;
 }
 
-#else // bibliotheque absente : on se contente du texte
+#else
 
 bool QrCode::disponible() { return false; }
 

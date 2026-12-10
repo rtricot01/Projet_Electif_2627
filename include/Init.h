@@ -3,7 +3,6 @@
 
 #include <string>
 
-// Cree (ou met a jour) toutes les tables de la base au demarrage.
 class Init
 {
     private:
@@ -14,4 +13,4 @@ class Init
         std::string getConnectionString() const;
 };
 
-#endif // INIT_H_INCLUDED
+#endif

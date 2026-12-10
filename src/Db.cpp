@@ -20,9 +20,6 @@ std::string sansEspaces(const std::string& texte)
     return texte.substr(debut, fin - debut + 1);
 }
 
-// Cherche la ligne DATABASE_URL=... dans un fichier .env.
-// Accepte : guillemets simples ou doubles, prefixe "export ", fins de ligne Windows,
-// BOM UTF-8 en debut de fichier, lignes de commentaire commencant par #.
 std::string lireDansFichierEnv(const std::filesystem::path& chemin)
 {
     std::ifstream fichier(chemin);
@@ -55,8 +52,6 @@ std::string lireDansFichierEnv(const std::filesystem::path& chemin)
     return "";
 }
 
-// Cherche un fichier .env dans le dossier courant puis dans les dossiers parents
-// (le programme est souvent lance depuis build/Debug, le .env est a la racine du projet).
 std::string chercherFichierEnv()
 {
     std::error_code erreur;
@@ -80,7 +75,7 @@ std::string chercherFichierEnv()
     return "";
 }
 
-} // namespace
+}
 
 std::string connectionStringFromEnv()
 {
@@ -102,4 +97,4 @@ std::string connectionStringFromEnv()
         "Solution 2 (bash)       : export DATABASE_URL=\"postgresql://user:motdepasse@hote/base?sslmode=require\"");
 }
 
-} // namespace db
+}

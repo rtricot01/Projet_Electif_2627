@@ -5,7 +5,6 @@
 using namespace std ;
 using namespace pqxx;
 
-
 Init::Init(const string& conn_str){
     m_connection_string = conn_str;
 }
@@ -14,14 +13,11 @@ string Init::getConnectionString() const {
     return m_connection_string;
 }
 
-// Toutes les requetes utilisent "IF NOT EXISTS" : on peut relancer le
-// programme autant de fois qu'on veut sans perdre les donnees.
 void Init::initTables() {
     try {
         connection conn(m_connection_string);
         work tx(conn);
 
-        // pgcrypto fournit crypt()/gen_salt() (mots de passe) et gen_random_bytes() (QR codes).
         tx.exec("CREATE EXTENSION IF NOT EXISTS pgcrypto;");
 
         // ----- Utilisateurs
@@ -32,7 +28,6 @@ void Init::initTables() {
             "  password VARCHAR(100) NOT NULL"
             ");"
         );
-        // Ancienne version de la table : l'identifiant s'appelait "username".
         tx.exec(
             "DO $$ BEGIN"
             "  IF EXISTS (SELECT 1 FROM information_schema.columns"
@@ -51,8 +46,6 @@ void Init::initTables() {
             "  ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64) UNIQUE NOT NULL"
             "      DEFAULT encode(gen_random_bytes(16), 'hex');"
         );
-        // Mot de passe vide (NULL) = joueur importe depuis la liste du club,
-        // qui n'a pas encore fait sa premiere connexion.
         tx.exec("ALTER TABLE utilisateurs ALTER COLUMN password DROP NOT NULL;");
         tx.exec(
             "ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS type_joueur VARCHAR(12) NOT NULL DEFAULT 'loisir'"
@@ -85,7 +78,6 @@ void Init::initTables() {
             "  description TEXT NOT NULL DEFAULT ''"
             ");"
         );
-        // Semaine A (priorite loisirs), semaine B (competition uniquement) ou ouverte a tous.
         tx.exec(
             "ALTER TABLE entrainements"
             "  ADD COLUMN IF NOT EXISTS type_seance VARCHAR(10) NOT NULL DEFAULT 'ouverte'"
@@ -138,8 +130,6 @@ void Init::initTables() {
         throw;
     }
 
-    // Les dates sont saisies a l'heure de Strasbourg, mais Neon est regle sur l'heure UTC :
-    // on regle la base sur Europe/Paris (heures de scan, seance commencee, semaine A).
     try {
         connection conn(m_connection_string);
         work tx(conn);

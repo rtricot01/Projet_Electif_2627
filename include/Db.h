@@ -6,17 +6,10 @@
 #include <utility>
 #include <pqxx/pqxx>
 
-// Petits outils communs pour parler a la base de donnees.
 namespace db {
 
-// Lit l'adresse de la base dans la variable d'environnement DATABASE_URL,
-// ou a defaut dans un fichier .env du dossier courant ou d'un dossier parent.
-// Le mot de passe ne doit JAMAIS etre ecrit dans le code (le depot est public).
-// Leve une exception si l'adresse est introuvable.
 std::string connectionStringFromEnv();
 
-// Execute une requete SQL avec parametres ($1, $2, ...).
-// Fonctionne avec libpqxx 7.8 (Linux) comme avec 7.10 (vcpkg / Windows).
 template <typename... Args>
 pqxx::result exec(pqxx::work& tx, std::string_view sql, Args&&... args)
 {
@@ -27,6 +20,6 @@ pqxx::result exec(pqxx::work& tx, std::string_view sql, Args&&... args)
 #endif
 }
 
-} // namespace db
+}
 
-#endif // DB_H_INCLUDED
+#endif

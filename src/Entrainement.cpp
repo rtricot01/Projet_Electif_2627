@@ -65,8 +65,6 @@ optional<string> Entrainement::raisonRefusInscription(const Utilisateur& joueur,
 
 namespace {
 
-// La base calcule aussi l'ouverture des inscriptions competition (semaine A)
-// et si la seance a commence, a partir de l'heure actuelle.
 const string SELECT_ENTRAINEMENT =
     "SELECT id, to_char(date_heure, 'YYYY-MM-DD HH24:MI') AS date_heure, lieu, equipe_id, description, "
     "  type_seance, places, "
@@ -111,7 +109,7 @@ vector<int> listeIds(pqxx::work& tx, const char* sql, int entrainementId)
     return ids;
 }
 
-} // namespace
+}
 
 EntrainementManager::EntrainementManager(string connexion) : Manager(std::move(connexion)) {}
 
@@ -210,7 +208,6 @@ void EntrainementManager::inscrire(int entrainementId, const Utilisateur& joueur
     pqxx::connection conn(m_connexion);
     pqxx::work tx(conn);
 
-    // Verrou sur la seance : deux joueurs ne peuvent pas prendre la derniere place en meme temps.
     pqxx::result seance = db::exec(tx, SELECT_ENTRAINEMENT + "WHERE id = $1 FOR UPDATE;", entrainementId);
     if (seance.empty()) {
         throw DonneeInvalide("Cet entrainement n'existe pas.");
@@ -263,7 +260,6 @@ void EntrainementManager::desinscrire(int entrainementId, int utilisateurId)
     pqxx::work tx(conn);
     db::exec(tx, "DELETE FROM entrainement_inscriptions WHERE entrainement_id = $1 AND utilisateur_id = $2;",
              entrainementId, utilisateurId);
-    // Un joueur desinscrit n'est plus compte comme present.
     db::exec(tx, "DELETE FROM presences WHERE entrainement_id = $1 AND utilisateur_id = $2;",
              entrainementId, utilisateurId);
     tx.commit();
@@ -302,7 +298,6 @@ ResultatScan EntrainementManager::validerPresence(const Utilisateur& responsable
         pqxx::connection conn(m_connexion);
         pqxx::work tx(conn);
 
-        // Un joueur venu sans s'etre inscrit est inscrit automatiquement.
         const bool etaitInscrit = db::exec(tx,
             "INSERT INTO entrainement_inscriptions (entrainement_id, utilisateur_id) VALUES ($1, $2) "
             "ON CONFLICT DO NOTHING;",

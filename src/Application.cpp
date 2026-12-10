@@ -12,7 +12,6 @@ using namespace std;
 
 namespace {
 
-// Levee quand l'utilisateur ferme l'entree (Ctrl+Z / Ctrl+D) : on quitte proprement.
 struct FinDeSaisie {};
 
 void titre(const string& texte)
@@ -20,7 +19,7 @@ void titre(const string& texte)
     cout << "\n=== " << texte << " ===\n";
 }
 
-} // namespace
+}
 
 Application::Application(const string& connexion)
     : m_utilisateurs(connexion), m_equipes(connexion), m_entrainements(connexion), m_matchs(connexion)
@@ -45,9 +44,6 @@ void Application::lancer()
     cout << "Au revoir !\n";
 }
 
-// Affiche un menu numerote jusqu'a ce que l'utilisateur choisisse "0".
-// Les options reservees aux admins sont cachees pour les autres membres.
-// Les erreurs (droits, saisie invalide, base de donnees) sont affichees sans quitter le programme.
 void Application::afficherMenu(const string& titreMenu, const vector<Option>& options)
 {
     while (true) {
@@ -87,8 +83,6 @@ void Application::afficherMenu(const string& titreMenu, const vector<Option>& op
     }
 }
 
-// Une seule entree pour tout le monde : le programme regarde si la licence
-// a deja un mot de passe. Si non, c'est la premiere connexion du joueur.
 void Application::connexion()
 {
     titre("CONNEXION");
@@ -136,7 +130,6 @@ void Application::premiereConnexion(const string& licence)
     cout << "Compte active.\n";
 }
 
-// Demande le mot de passe deux fois. Renvoie "" si les deux saisies sont differentes.
 string Application::choisirMotDePasse()
 {
     const string motDePasse = lireTexte("Nouveau mot de passe (" +
@@ -152,7 +145,6 @@ string Application::choisirMotDePasse()
     return motDePasse;
 }
 
-// Visible uniquement tant que le club n'a aucun admin (installation du programme).
 void Application::creerCompteAdmin()
 {
     titre("COMPTE ADMINISTRATEUR");
@@ -526,7 +518,7 @@ void Application::sInscrireEntrainement()
     if (!id) {
         return;
     }
-    rechargerUtilisateurConnecte(); // type loisir / competition a jour
+    rechargerUtilisateurConnecte();
     m_entrainements.inscrire(*id, *m_connecte);
     cout << "Vous etes inscrit.\n";
 }
@@ -542,7 +534,6 @@ void Application::seDesinscrireEntrainement()
     cout << "Vous etes desinscrit.\n";
 }
 
-// L'admin peut ajouter un joueur meme si la seance est pleine ou reservee.
 void Application::ajouterInscrit()
 {
     afficherEntrainements();
@@ -591,8 +582,6 @@ TypeSeance Application::choisirTypeSeance(TypeSeance actuel)
     return actuel;
 }
 
-// Le responsable scanne le QR code de chaque joueur. Une application de scan
-// (ou une douchette USB) "tape" le contenu du QR code : il suffit de le coller ici.
 void Application::scannerPresences()
 {
     afficherEntrainements();
@@ -634,7 +623,6 @@ void Application::scannerPresences()
         cout << "  -> " << stats.presents << " present(s) sur " << stats.inscrits << " inscrit(s)\n";
     }
 
-    // Fin du scan : liste complete des presents avec leurs noms.
     afficherFeuilleDePresence(*id);
 }
 
@@ -648,7 +636,6 @@ void Application::voirPresences()
     afficherFeuilleDePresence(*id);
 }
 
-// Affiche les noms des presents (avec l'heure du scan) puis ceux des absents.
 void Application::afficherFeuilleDePresence(int entrainementId)
 {
     const vector<LignePresence> feuille = m_entrainements.feuilleDePresence(entrainementId);
@@ -799,7 +786,6 @@ string Application::lireTexte(const string& question)
     if (!getline(cin, ligne)) {
         throw FinDeSaisie{};
     }
-    // Retire les espaces et le '\r' (Windows) en debut et fin de ligne.
     const size_t debut = ligne.find_first_not_of(" \t\r");
     if (debut == string::npos) {
         return "";
@@ -808,7 +794,6 @@ string Application::lireTexte(const string& question)
     return ligne.substr(debut, fin - debut + 1);
 }
 
-// Variante pour les modifications : une ligne vide garde la valeur actuelle.
 string Application::lireTexte(const string& question, const string& valeurActuelle)
 {
     const string saisie = lireTexte(question + " [" + valeurActuelle + "]");
@@ -838,7 +823,6 @@ bool Application::confirmer(const string& question)
     return reponse == "o" || reponse == "O" || reponse == "oui";
 }
 
-// Affiche la liste des membres et laisse l'admin choisir les joueurs de l'equipe.
 vector<int> Application::choisirJoueurs(const vector<int>& actuels)
 {
     cout << "\nJoueurs disponibles (X = deja dans l'equipe) :\n";
@@ -889,7 +873,7 @@ optional<int> Application::choisirEquipe(bool facultatif, optional<int> actuelle
 
     const string saisie = lireTexte(question);
     if (saisie.empty()) {
-        return actuelle; // garder l'equipe actuelle (ou rien)
+        return actuelle;
     }
     try {
         const int id = stoi(saisie);

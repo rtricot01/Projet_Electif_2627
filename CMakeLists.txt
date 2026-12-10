@@ -6,7 +6,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # ---------------------------------------------------------------- dependances
 
-# libpqxx : fichier de config CMake avec vcpkg (Windows), pkg-config sous Linux (Debian/Ubuntu).
 find_package(libpqxx CONFIG QUIET)
 if(NOT TARGET libpqxx::pqxx)
     find_package(PkgConfig REQUIRED)
@@ -31,14 +30,9 @@ target_include_directories(asvolley_core PUBLIC include)
 target_link_libraries(asvolley_core PUBLIC libpqxx::pqxx)
 
 if(MSVC)
-    # Les fichiers sources sont en UTF-8.
     target_compile_options(asvolley_core PUBLIC /utf-8)
 endif()
 
-# Bibliothèque de QR codes (Nayuki "qrcodegen").
-# - Windows / vcpkg : installée automatiquement grâce à vcpkg.json
-# - Linux (Debian/Ubuntu) : sudo apt install libqrcodegencpp-dev
-# Si elle est absente, le programme compile quand même mais n'affiche pas l'image du QR code.
 find_package(nayuki-qr-code-generator CONFIG QUIET)
 if(TARGET nayuki-qr-code-generator::qrcodegencpp)
     target_link_libraries(asvolley_core PUBLIC nayuki-qr-code-generator::qrcodegencpp)

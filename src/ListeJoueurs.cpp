@@ -31,7 +31,7 @@ bool estUtf8Valide(const string& texte)
             return false;
         }
         if (i + suite >= texte.size() && suite > 0) {
-            return false; // caractere coupe a la fin du fichier
+            return false;
         }
         for (size_t k = 1; k <= suite; ++k) {
             if ((static_cast<unsigned char>(texte[i + k]) & 0xC0) != 0x80) {
@@ -57,11 +57,8 @@ void ajouterUtf8(string& sortie, unsigned int codePoint)
     }
 }
 
-// Excel sous Windows enregistre souvent les CSV en "Windows-1252" (et pas en UTF-8) :
-// on convertit pour que les accents (e accent aigu, c cedille...) soient conserves.
 string windows1252VersUtf8(const string& texte)
 {
-    // Caracteres 0x80 a 0x9F de Windows-1252 (les autres sont identiques a Latin-1).
     static const unsigned int TABLE_80_9F[32] = {
         0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
         0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
@@ -95,7 +92,6 @@ string nettoyer(const string& texte)
     return texte.substr(debut, fin - debut + 1);
 }
 
-// Decoupe le fichier en lignes et en cellules, en respectant les guillemets ("Dupont; Jean").
 vector<vector<string>> decouper(const string& contenu, char separateur)
 {
     vector<vector<string>> lignes(1);
@@ -139,7 +135,6 @@ char devinerSeparateur(const string& premiereLigne)
     return nb('\t') > nb(',') ? '\t' : ',';
 }
 
-// "N° Licence" -> "nlicence", "Prénom" -> "prenom" : pour reconnaitre les titres de colonnes.
 string normaliserTitre(const string& titre)
 {
     static const pair<const char*, char> ACCENTS[] = {
@@ -198,7 +193,6 @@ string cellule(const vector<string>& ligne, optional<size_t> colonne)
     return (colonne && *colonne < ligne.size()) ? ligne[*colonne] : "";
 }
 
-// Excel peut transformer une licence numerique en "1234567.0" ou ajouter des espaces.
 string normaliserLicence(string licence)
 {
     licence.erase(remove_if(licence.begin(), licence.end(),
@@ -210,7 +204,7 @@ string normaliserLicence(string licence)
     return licence;
 }
 
-} // namespace
+}
 
 ListeJoueurs::Lecture ListeJoueurs::lireFichierCsv(const string& cheminFichier)
 {
@@ -223,7 +217,6 @@ ListeJoueurs::Lecture ListeJoueurs::lireFichierCsv(const string& cheminFichier)
 
 ListeJoueurs::Lecture ListeJoueurs::lireTexteCsv(string contenu)
 {
-    // Marque "UTF-8 avec BOM" ajoutee par Excel au debut du fichier.
     if (contenu.rfind("\xEF\xBB\xBF", 0) == 0) {
         contenu.erase(0, 3);
     }

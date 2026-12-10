@@ -32,7 +32,6 @@ TypeJoueur typeJoueurDepuisTexte(const string& texte)
 
 // ---------------------------------------------------------------- Utilisateur
 
-// Liste d'initialisation : les attributs sont remplis directement.
 Utilisateur::Utilisateur(int id, string numeroLicence, string nom, string prenom,
                          string filiere, Statut statut, string qrToken, bool compteActive,
                          TypeJoueur typeDeclare, bool dansUneEquipe)
@@ -57,7 +56,6 @@ TypeJoueur Utilisateur::typeJoueur() const
 
 string Utilisateur::nomComplet() const
 {
-    // Comptes crees avant l'ajout du nom et du prenom : on affiche la licence.
     if (m_prenom.empty() && m_nom.empty()) {
         return "licence " + m_numeroLicence;
     }
@@ -99,7 +97,7 @@ void verifierMotDePasse(const string& motDePasse)
     }
 }
 
-} // namespace
+}
 
 UtilisateurManager::UtilisateurManager(string connexion) : Manager(std::move(connexion)) {}
 
@@ -119,13 +117,11 @@ optional<Utilisateur> UtilisateurManager::creerPremierAdmin(const string& numero
         pqxx::connection conn(m_connexion);
         pqxx::work tx(conn);
 
-        // Verrou : deux personnes ne peuvent pas creer le premier admin en meme temps.
         tx.exec("LOCK TABLE utilisateurs IN SHARE ROW EXCLUSIVE MODE;");
         if (tx.exec("SELECT COUNT(*) FROM utilisateurs WHERE statut = 'admin';")[0][0].as<int>() > 0) {
             throw DonneeInvalide("Un compte admin existe deja : demandez-lui de vous donner les droits.");
         }
 
-        // Mot de passe hache (bcrypt) par PostgreSQL : jamais stocke en clair.
         pqxx::result res = db::exec(tx,
             string("INSERT INTO utilisateurs (numero_licence, password, nom, prenom, filiere, statut) "
                    "VALUES ($1, crypt($2, gen_salt('bf')), $3, $4, $5, 'admin') RETURNING ") + COLONNES + ";",
@@ -134,7 +130,7 @@ optional<Utilisateur> UtilisateurManager::creerPremierAdmin(const string& numero
         tx.commit();
         return depuisLigne(res[0]);
     } catch (const pqxx::unique_violation&) {
-        return nullopt; // numero de licence deja utilise
+        return nullopt;
     }
 }
 
@@ -145,11 +141,8 @@ ResultatImport UtilisateurManager::importerJoueurs(const Utilisateur& auteur, co
     pqxx::connection conn(m_connexion);
     pqxx::work tx(conn);
 
-    // Tout l'import se fait dans une seule transaction : en cas d'erreur, rien n'est enregistre.
     ResultatImport resultat;
     for (const JoueurImporte& joueur : joueurs) {
-        // xmax = 0 signifie que la ligne vient d'etre inseree (et pas mise a jour).
-        // Une case vide dans le fichier (filiere, type) ne remplace pas ce qui est deja connu.
         const bool ajoute = db::exec(tx,
             "INSERT INTO utilisateurs (numero_licence, nom, prenom, filiere, type_joueur) "
             "VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, ''), 'loisir')) "
@@ -185,7 +178,6 @@ optional<Utilisateur> UtilisateurManager::activerCompte(const string& numeroLice
     pqxx::connection conn(m_connexion);
     pqxx::work tx(conn);
 
-    // "password IS NULL" : impossible de remplacer le mot de passe d'un compte deja active.
     pqxx::result res = db::exec(tx,
         string("UPDATE utilisateurs SET password = crypt($2, gen_salt('bf')) "
                "WHERE numero_licence = $1 AND password IS NULL RETURNING ") + COLONNES + ";",
@@ -215,7 +207,6 @@ optional<Utilisateur> UtilisateurManager::connecter(const string& numeroLicence,
     pqxx::connection conn(m_connexion);
     pqxx::work tx(conn);
 
-    // crypt(motDePasseSaisi, hashStocke) redonne le hash stocke si le mot de passe est bon.
     pqxx::result res = db::exec(tx,
         string("SELECT ") + COLONNES + " FROM utilisateurs "
         "WHERE numero_licence = $1 AND password = crypt($2, password);",
@@ -255,7 +246,7 @@ optional<Utilisateur> UtilisateurManager::parContenuQrCode(const string& contenu
 {
     const string& prefixe = Utilisateur::PREFIXE_QR;
     if (contenuQr.rfind(prefixe, 0) != 0) {
-        return nullopt; // ce n'est pas un QR code de l'AS Volley
+        return nullopt;
     }
     const string token = contenuQr.substr(prefixe.size());
 

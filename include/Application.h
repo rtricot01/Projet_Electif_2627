@@ -11,47 +11,40 @@
 #include "Match.h"
 #include "Utilisateur.h"
 
-// Interface console du programme : menus, saisies et affichages.
-// Toute la logique (droits admin, base de donnees) est dans les classes *Manager.
 class Application {
 private:
     UtilisateurManager m_utilisateurs;
     EquipeManager m_equipes;
     EntrainementManager m_entrainements;
     MatchManager m_matchs;
-    std::optional<Utilisateur> m_connecte; // membre actuellement connecte
+    std::optional<Utilisateur> m_connecte;
 
-    // Une ligne d'un menu.
     struct Option {
         std::string libelle;
         std::function<void()> action;
         bool adminSeulement = false;
-        std::function<bool()> condition = nullptr; // option affichee seulement si condition() est vraie
+        std::function<bool()> condition = nullptr;
     };
 
     void afficherMenu(const std::string& titre, const std::vector<Option>& options);
     bool estAdmin() const { return m_connecte && m_connecte->estAdmin(); }
     void rechargerUtilisateurConnecte();
 
-    // Accueil
     void connexion();
     void premiereConnexion(const std::string& licence);
     void creerCompteAdmin();
     std::string choisirMotDePasse();
     void menuPrincipal();
 
-    // Profil
     void monProfil();
     void monQrCode();
 
-    // Membres (admin)
     void afficherMembres();
     void importerJoueurs();
     void reinitialiserMotDePasse();
     void changerStatutMembre();
     void supprimerMembre();
 
-    // Equipes
     void afficherEquipes();
     void creerEquipe();
     void modifierEquipe();
@@ -59,7 +52,6 @@ private:
     void changerPhotoEquipe();
     void exporterPhotoEquipe();
 
-    // Entrainements
     void afficherEntrainements();
     void creerEntrainement();
     void modifierEntrainement();
@@ -73,14 +65,12 @@ private:
     TypeSeance choisirTypeSeance(TypeSeance actuel);
     void afficherFeuilleDePresence(int entrainementId);
 
-    // Matchs
     void afficherMatchs();
     void creerMatch();
     void modifierMatch();
     void saisirScore();
     void supprimerMatch();
 
-    // Aides a la saisie
     static std::string lireTexte(const std::string& question);
     static std::string lireTexte(const std::string& question, const std::string& valeurActuelle);
     static std::optional<int> lireEntier(const std::string& question);
@@ -94,8 +84,7 @@ private:
 public:
     explicit Application(const std::string& connexion);
 
-    // Boucle principale du programme.
     void lancer();
 };
 
-#endif // APPLICATION_H_INCLUDED
+#endif

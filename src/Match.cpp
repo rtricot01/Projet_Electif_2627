@@ -126,7 +126,7 @@ void verifierSets(const vector<ScoreSet>& sets)
 
 const string MESSAGE_DATE = "Date invalide. Format attendu : AAAA-MM-JJ HH:MM (ex : 2026-12-03 18:30).";
 
-} // namespace
+}
 
 MatchManager::MatchManager(string connexion) : Manager(std::move(connexion)) {}
 

@@ -11,7 +11,6 @@
 
 using namespace std;
 
-// Type utilise par libpqxx pour les donnees binaires (BYTEA).
 using Octets = basic_string<byte>;
 
 // -------------------------------------------------------------------- Equipe
@@ -57,7 +56,7 @@ vector<int> lireMembres(pqxx::work& tx, int equipeId)
     return membres;
 }
 
-} // namespace
+}
 
 EquipeManager::EquipeManager(string connexion) : Manager(std::move(connexion)) {}
 
@@ -121,7 +120,6 @@ void EquipeManager::supprimer(const Utilisateur& auteur, int equipeId)
 
     pqxx::connection conn(m_connexion);
     pqxx::work tx(conn);
-    // Les membres et les matchs de l'equipe sont supprimes avec elle (ON DELETE CASCADE).
     db::exec(tx, "DELETE FROM equipes WHERE id = $1;", equipeId);
     tx.commit();
 }

@@ -14,7 +14,6 @@ using namespace std;
 int main()
 {
 #ifdef _WIN32
-    // Pour que la console Windows affiche correctement le QR code.
     SetConsoleOutputCP(CP_UTF8);
 #endif
 
@@ -22,8 +21,6 @@ int main()
 
     try
     {
-        // L'adresse de la base (avec son mot de passe) vient de la variable
-        // d'environnement DATABASE_URL, elle n'est pas ecrite dans le code.
         string conn_str = db::connectionStringFromEnv();
 
         cout << "[2/3] Tentative de connexion a la base...\n";
