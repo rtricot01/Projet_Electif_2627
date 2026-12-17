@@ -65,7 +65,18 @@ cmake --build build
 ```
 
 Lancer ensuite `build/app` (sous Windows : `build\Debug\app.exe`), de préférence depuis le dossier
-du projet. Avec VS Code, la configuration **Lancer AS Volley** compile puis lance le programme.
+du projet.
+
+### Sous Windows avec VS Code
+
+1. Installer le compilateur : **Visual Studio 2022** (Community) ou les **Build Tools pour Visual Studio 2022**,
+   avec la charge de travail **Développement Desktop en C++**.
+2. Installer **CMake** depuis cmake.org (fichier `.msi`) en cochant
+   **Add CMake to the system PATH**.
+3. Fermer puis rouvrir VS Code, et vérifier dans un terminal que `cmake --version` répond.
+4. Dans VS Code (extension **C/C++** de Microsoft installée), ouvrir le dossier du projet puis lancer
+   la configuration **Lancer AS Volley** (F5) : CMake prépare le dossier `build`, compile, puis lance
+   le programme. `Ctrl+Maj+B` compile seulement.
 
 ## Données
 

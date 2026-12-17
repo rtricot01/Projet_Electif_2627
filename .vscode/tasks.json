@@ -2,22 +2,29 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "Build app",
-            "type": "process",
+            "label": "Configurer CMake",
+            "type": "shell",
             "command": "cmake",
-            "args": [
-                "--build",
-                "${workspaceFolder}/build",
-                "--config",
-                "Debug"
-            ],
+            "args": ["-S", ".", "-B", "build"],
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": [
-                "$msCompile"
-            ],
-            "group": "build"
+            "problemMatcher": []
+        },
+        {
+            "label": "Build app",
+            "type": "shell",
+            "command": "cmake",
+            "args": ["--build", "build", "--config", "Debug"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": "Configurer CMake",
+            "problemMatcher": ["$msCompile"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
         }
     ]
 }
