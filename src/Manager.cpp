@@ -1,7 +1,5 @@
 #include "Manager.h"
 
-#include <utility>
-
 #include "Utilisateur.h"
 
 AccesRefuse::AccesRefuse(const std::string& action)
@@ -9,7 +7,7 @@ AccesRefuse::AccesRefuse(const std::string& action)
 {
 }
 
-Manager::Manager(std::string connexion) : m_connexion(std::move(connexion)) {}
+Manager::Manager(Stockage& stockage) : m_stockage(stockage) {}
 
 void Manager::exigerAdmin(const Utilisateur& auteur, const std::string& action)
 {

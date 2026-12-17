@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <iostream>
-#include <pqxx/pqxx>
 #include <sstream>
 
 #include "ListeJoueurs.h"
 #include "QrCode.h"
+#include "Stockage.h"
 
 using namespace std;
 
@@ -21,8 +21,8 @@ void titre(const string& texte)
 
 }
 
-Application::Application(const string& connexion)
-    : m_utilisateurs(connexion), m_equipes(connexion), m_entrainements(connexion), m_matchs(connexion)
+Application::Application(Stockage& stockage)
+    : m_utilisateurs(stockage), m_equipes(stockage), m_entrainements(stockage), m_matchs(stockage)
 {
 }
 
@@ -75,10 +75,8 @@ void Application::afficherMenu(const string& titreMenu, const vector<Option>& op
             cout << e.what() << '\n';
         } catch (const DonneeInvalide& e) {
             cout << "Erreur : " << e.what() << '\n';
-        } catch (const pqxx::broken_connection& e) {
-            cout << "Connexion a la base perdue : " << e.what() << '\n';
-        } catch (const pqxx::sql_error& e) {
-            cout << "Erreur de la base de donnees : " << e.what() << '\n';
+        } catch (const ErreurStockage& e) {
+            cout << "Erreur d'enregistrement des donnees : " << e.what() << '\n';
         }
     }
 }
@@ -253,7 +251,7 @@ void Application::monQrCode()
     QrCode::afficher(m_connecte->contenuQrCode(), cout);
     cout << "\nCode (pour une saisie au clavier) : " << m_connecte->contenuQrCode() << '\n';
 
-    if (QrCode::disponible() && confirmer("Enregistrer aussi le QR code dans un fichier SVG ?")) {
+    if (confirmer("Enregistrer aussi le QR code dans un fichier SVG ?")) {
         const string chemin = "qrcode_" + m_connecte->getNumeroLicence() + ".svg";
         if (QrCode::exporterSvg(m_connecte->contenuQrCode(), chemin)) {
             cout << "QR code enregistre dans " << chemin << '\n';
@@ -419,7 +417,7 @@ void Application::changerPhotoEquipe()
     }
     const string chemin = lireTexte("Chemin du fichier image (jpg, png...)");
     m_equipes.definirPhoto(*m_connecte, *id, chemin);
-    cout << "Photo enregistree dans la base.\n";
+    cout << "Photo enregistree.\n";
 }
 
 void Application::exporterPhotoEquipe()

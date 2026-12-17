@@ -4,20 +4,17 @@ project(AS_Volley_Project CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ---------------------------------------------------------------- dependances
+# ---------------------------------------------------------------- QR codes (Nayuki, licence MIT)
 
-find_package(libpqxx CONFIG QUIET)
-if(NOT TARGET libpqxx::pqxx)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(PQXX REQUIRED IMPORTED_TARGET libpqxx)
-    add_library(libpqxx::pqxx ALIAS PkgConfig::PQXX)
-endif()
+add_library(qrcodegen STATIC externe/qrcodegen/qrcodegen.cpp)
+target_include_directories(qrcodegen PUBLIC externe/qrcodegen)
 
 # ---------------------------------------------------------------- coeur commun
 
 add_library(asvolley_core STATIC
-    src/Init.cpp
-    src/Db.cpp
+    src/Stockage.cpp
+    src/Securite.cpp
+    src/DateHeure.cpp
     src/Manager.cpp
     src/Utilisateur.cpp
     src/ListeJoueurs.cpp
@@ -27,29 +24,10 @@ add_library(asvolley_core STATIC
     src/QrCode.cpp
 )
 target_include_directories(asvolley_core PUBLIC include)
-target_link_libraries(asvolley_core PUBLIC libpqxx::pqxx)
+target_link_libraries(asvolley_core PUBLIC qrcodegen)
 
 if(MSVC)
     target_compile_options(asvolley_core PUBLIC /utf-8)
-endif()
-
-find_package(nayuki-qr-code-generator CONFIG QUIET)
-if(TARGET nayuki-qr-code-generator::qrcodegencpp)
-    target_link_libraries(asvolley_core PUBLIC nayuki-qr-code-generator::qrcodegencpp)
-    target_compile_definitions(asvolley_core PRIVATE ASV_AVEC_QRCODEGEN)
-elseif(TARGET nayuki-qr-code-generator::nayuki-qr-code-generator)
-    target_link_libraries(asvolley_core PUBLIC nayuki-qr-code-generator::nayuki-qr-code-generator)
-    target_compile_definitions(asvolley_core PRIVATE ASV_AVEC_QRCODEGEN)
-else()
-    find_library(QRCODEGENCPP_LIB NAMES qrcodegencpp nayuki-qr-code-generator)
-    find_path(QRCODEGEN_INCLUDE NAMES qrcodegen.hpp PATH_SUFFIXES qrcodegen)
-    if(QRCODEGENCPP_LIB AND QRCODEGEN_INCLUDE)
-        target_link_libraries(asvolley_core PUBLIC ${QRCODEGENCPP_LIB})
-        target_include_directories(asvolley_core PRIVATE ${QRCODEGEN_INCLUDE})
-        target_compile_definitions(asvolley_core PRIVATE ASV_AVEC_QRCODEGEN)
-    else()
-        message(WARNING "qrcodegen introuvable : les QR codes ne seront pas dessinés.")
-    endif()
 endif()
 
 # ---------------------------------------------------------------- programme console

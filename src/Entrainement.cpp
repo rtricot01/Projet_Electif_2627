@@ -1,9 +1,11 @@
 #include "Entrainement.h"
 
-#include <pqxx/pqxx>
+#include <algorithm>
+#include <ctime>
 #include <utility>
 
-#include "Db.h"
+#include "DateHeure.h"
+#include "Stockage.h"
 #include "Utilisateur.h"
 
 using namespace std;
@@ -65,32 +67,16 @@ optional<string> Entrainement::raisonRefusInscription(const Utilisateur& joueur,
 
 namespace {
 
-const string SELECT_ENTRAINEMENT =
-    "SELECT id, to_char(date_heure, 'YYYY-MM-DD HH24:MI') AS date_heure, lieu, equipe_id, description, "
-    "  type_seance, places, "
-    "  to_char(date_heure - make_interval(hours => " + to_string(Entrainement::HEURES_PRIORITE_LOISIRS) + "), "
-    "          'DD/MM/YYYY a HH24:MI') AS ouverture_competition, "
-    "  now() >= date_heure - make_interval(hours => " + to_string(Entrainement::HEURES_PRIORITE_LOISIRS) + ") "
-    "      AS competition_ouverte, "
-    "  now() >= date_heure AS commencee "
-    "FROM entrainements ";
-
-Entrainement depuisLigne(const pqxx::row& ligne)
+Entrainement depuisFiche(const FicheEntrainement& fiche)
 {
-    ParametresSeance parametres;
-    parametres.dateHeure = ligne["date_heure"].as<string>();
-    parametres.lieu = ligne["lieu"].as<string>();
-    parametres.equipeId = ligne["equipe_id"].as<optional<int>>();
-    parametres.description = ligne["description"].as<string>();
-    parametres.type = typeSeanceDepuisTexte(ligne["type_seance"].as<string>());
-    parametres.places = ligne["places"].as<int>();
-    return Entrainement(ligne["id"].as<int>(), parametres,
-                        ligne["ouverture_competition"].as<string>(),
-                        ligne["competition_ouverte"].as<bool>(),
-                        ligne["commencee"].as<bool>());
+    const time_t debut = DateHeure::versTemps(fiche.parametres.dateHeure);
+    const time_t ouverture = debut - static_cast<time_t>(Entrainement::HEURES_PRIORITE_LOISIRS) * 3600;
+    const time_t maintenant = time(nullptr);
+    return Entrainement(fiche.id, fiche.parametres, DateHeure::formater(ouverture, "%d/%m/%Y a %H:%M"),
+                        maintenant >= ouverture, maintenant >= debut);
 }
 
-void verifierChamps(const ParametresSeance& parametres)
+ParametresSeance verifierChamps(const ParametresSeance& parametres)
 {
     if (parametres.dateHeure.empty() || parametres.lieu.empty()) {
         throw DonneeInvalide("La date et le lieu sont obligatoires.");
@@ -98,153 +84,122 @@ void verifierChamps(const ParametresSeance& parametres)
     if (parametres.places < 1) {
         throw DonneeInvalide("Il faut au moins une place.");
     }
+    ParametresSeance resultat = parametres;
+    resultat.dateHeure = DateHeure::normaliserOuErreur(parametres.dateHeure);
+    return resultat;
 }
 
-vector<int> listeIds(pqxx::work& tx, const char* sql, int entrainementId)
+bool contient(const vector<int>& ids, int id)
 {
-    vector<int> ids;
-    for (const auto& ligne : db::exec(tx, sql, entrainementId)) {
-        ids.push_back(ligne[0].as<int>());
+    return find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+}
+
+EntrainementManager::EntrainementManager(Stockage& stockage) : Manager(stockage) {}
+
+FicheEntrainement& EntrainementManager::seance(int entrainementId)
+{
+    FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche) {
+        throw DonneeInvalide("Cet entrainement n'existe pas.");
     }
-    return ids;
+    return *fiche;
 }
-
-}
-
-EntrainementManager::EntrainementManager(string connexion) : Manager(std::move(connexion)) {}
 
 Entrainement EntrainementManager::creer(const Utilisateur& auteur, const ParametresSeance& parametres)
 {
     exigerAdmin(auteur, "creer un entrainement");
-    verifierChamps(parametres);
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-
-        const int id = db::exec(tx,
-            "INSERT INTO entrainements (date_heure, lieu, equipe_id, description, type_seance, places) "
-            "VALUES ($1::timestamp, $2, $3, $4, $5, $6) RETURNING id;",
-            parametres.dateHeure, parametres.lieu, parametres.equipeId, parametres.description,
-            typeSeanceVersTexte(parametres.type), parametres.places)[0][0].as<int>();
-
-        if (parametres.equipeId) {
-            db::exec(tx,
-                "INSERT INTO entrainement_inscriptions (entrainement_id, utilisateur_id) "
-                "SELECT $1, utilisateur_id FROM equipe_membres WHERE equipe_id = $2;",
-                id, *parametres.equipeId);
+    FicheEntrainement fiche;
+    fiche.parametres = verifierChamps(parametres);
+    if (parametres.equipeId) {
+        const FicheEquipe* equipe = m_stockage.equipe(*parametres.equipeId);
+        if (!equipe) {
+            throw DonneeInvalide("Cette equipe n'existe pas.");
         }
-
-        Entrainement cree = depuisLigne(db::exec(tx, SELECT_ENTRAINEMENT + "WHERE id = $1;", id)[0]);
-        tx.commit();
-        return cree;
-    } catch (const pqxx::data_exception&) {
-        throw DonneeInvalide("Date invalide. Format attendu : AAAA-MM-JJ HH:MM (ex : 2026-12-03 18:30).");
-    } catch (const pqxx::foreign_key_violation&) {
-        throw DonneeInvalide("Cette equipe n'existe pas.");
+        fiche.inscrits = equipe->membres;
     }
+    fiche.id = Stockage::nouvelId(m_stockage.entrainements());
+    m_stockage.entrainements().push_back(fiche);
+    m_stockage.sauvegarder();
+    return depuisFiche(fiche);
 }
 
 void EntrainementManager::modifier(const Utilisateur& auteur, int entrainementId, const ParametresSeance& parametres)
 {
     exigerAdmin(auteur, "modifier un entrainement");
-    verifierChamps(parametres);
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-        const auto res = db::exec(tx,
-            "UPDATE entrainements SET date_heure = $1::timestamp, lieu = $2, equipe_id = $3, description = $4, "
-            "  type_seance = $5, places = $6 WHERE id = $7;",
-            parametres.dateHeure, parametres.lieu, parametres.equipeId, parametres.description,
-            typeSeanceVersTexte(parametres.type), parametres.places, entrainementId);
-        if (res.affected_rows() == 0) {
-            throw DonneeInvalide("Cet entrainement n'existe pas.");
-        }
-        tx.commit();
-    } catch (const pqxx::data_exception&) {
-        throw DonneeInvalide("Date invalide. Format attendu : AAAA-MM-JJ HH:MM (ex : 2026-12-03 18:30).");
-    } catch (const pqxx::foreign_key_violation&) {
+    FicheEntrainement& fiche = seance(entrainementId);
+    const ParametresSeance nouveaux = verifierChamps(parametres);
+    if (nouveaux.equipeId && !m_stockage.equipe(*nouveaux.equipeId)) {
         throw DonneeInvalide("Cette equipe n'existe pas.");
     }
+    fiche.parametres = nouveaux;
+    m_stockage.sauvegarder();
 }
 
 void EntrainementManager::supprimer(const Utilisateur& auteur, int entrainementId)
 {
     exigerAdmin(auteur, "supprimer un entrainement");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "DELETE FROM entrainements WHERE id = $1;", entrainementId);
-    tx.commit();
+    auto& seances = m_stockage.entrainements();
+    seances.erase(remove_if(seances.begin(), seances.end(),
+                            [entrainementId](const FicheEntrainement& e) { return e.id == entrainementId; }),
+                  seances.end());
+    m_stockage.sauvegarder();
 }
 
 vector<Entrainement> EntrainementManager::tous()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
+    vector<FicheEntrainement> fiches = m_stockage.entrainements();
+    stable_sort(fiches.begin(), fiches.end(), [](const FicheEntrainement& a, const FicheEntrainement& b) {
+        return a.parametres.dateHeure < b.parametres.dateHeure;
+    });
 
     vector<Entrainement> entrainements;
-    for (const auto& ligne : tx.exec(SELECT_ENTRAINEMENT + "ORDER BY date_heure;")) {
-        entrainements.push_back(depuisLigne(ligne));
+    for (const FicheEntrainement& fiche : fiches) {
+        entrainements.push_back(depuisFiche(fiche));
     }
     return entrainements;
 }
 
 optional<Entrainement> EntrainementManager::parId(int entrainementId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx, SELECT_ENTRAINEMENT + "WHERE id = $1;", entrainementId);
-    if (res.empty()) {
+    const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche) {
         return nullopt;
     }
-    return depuisLigne(res[0]);
+    return depuisFiche(*fiche);
 }
 
 void EntrainementManager::inscrire(int entrainementId, const Utilisateur& joueur)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result seance = db::exec(tx, SELECT_ENTRAINEMENT + "WHERE id = $1 FOR UPDATE;", entrainementId);
-    if (seance.empty()) {
-        throw DonneeInvalide("Cet entrainement n'existe pas.");
-    }
-    const Entrainement entrainement = depuisLigne(seance[0]);
-
-    const bool dejaInscrit = !db::exec(tx,
-        "SELECT 1 FROM entrainement_inscriptions WHERE entrainement_id = $1 AND utilisateur_id = $2;",
-        entrainementId, joueur.getId()).empty();
-    if (dejaInscrit) {
+    FicheEntrainement& fiche = seance(entrainementId);
+    if (contient(fiche.inscrits, joueur.getId())) {
         return;
     }
 
-    const int nbInscrits = db::exec(tx,
-        "SELECT COUNT(*) FROM entrainement_inscriptions WHERE entrainement_id = $1;", entrainementId)[0][0].as<int>();
-    if (const optional<string> raison = entrainement.raisonRefusInscription(joueur, nbInscrits)) {
+    const int nbInscrits = static_cast<int>(fiche.inscrits.size());
+    if (const optional<string> raison = depuisFiche(fiche).raisonRefusInscription(joueur, nbInscrits)) {
         throw DonneeInvalide(*raison);
     }
 
-    db::exec(tx, "INSERT INTO entrainement_inscriptions (entrainement_id, utilisateur_id) VALUES ($1, $2);",
-             entrainementId, joueur.getId());
-    tx.commit();
+    fiche.inscrits.push_back(joueur.getId());
+    m_stockage.sauvegarder();
 }
 
 void EntrainementManager::ajouterInscrit(const Utilisateur& auteur, int entrainementId, int utilisateurId)
 {
     exigerAdmin(auteur, "ajouter un joueur a une seance");
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-        db::exec(tx,
-            "INSERT INTO entrainement_inscriptions (entrainement_id, utilisateur_id) VALUES ($1, $2) "
-            "ON CONFLICT DO NOTHING;",
-            entrainementId, utilisateurId);
-        tx.commit();
-    } catch (const pqxx::foreign_key_violation&) {
+
+    FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche || !m_stockage.utilisateur(utilisateurId)) {
         throw DonneeInvalide("Seance ou joueur introuvable.");
+    }
+    if (!contient(fiche->inscrits, utilisateurId)) {
+        fiche->inscrits.push_back(utilisateurId);
+        m_stockage.sauvegarder();
     }
 }
 
@@ -256,31 +211,35 @@ void EntrainementManager::retirerInscrit(const Utilisateur& auteur, int entraine
 
 void EntrainementManager::desinscrire(int entrainementId, int utilisateurId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "DELETE FROM entrainement_inscriptions WHERE entrainement_id = $1 AND utilisateur_id = $2;",
-             entrainementId, utilisateurId);
-    db::exec(tx, "DELETE FROM presences WHERE entrainement_id = $1 AND utilisateur_id = $2;",
-             entrainementId, utilisateurId);
-    tx.commit();
+    FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche) {
+        return;
+    }
+    fiche->inscrits.erase(remove(fiche->inscrits.begin(), fiche->inscrits.end(), utilisateurId),
+                          fiche->inscrits.end());
+    fiche->presences.erase(remove_if(fiche->presences.begin(), fiche->presences.end(),
+                                     [utilisateurId](const FichePresence& p) {
+                                         return p.utilisateurId == utilisateurId;
+                                     }),
+                           fiche->presences.end());
+    m_stockage.sauvegarder();
 }
 
 bool EntrainementManager::estInscrit(int entrainementId, int utilisateurId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    return !db::exec(tx,
-        "SELECT 1 FROM entrainement_inscriptions WHERE entrainement_id = $1 AND utilisateur_id = $2;",
-        entrainementId, utilisateurId).empty();
+    const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    return fiche && contient(fiche->inscrits, utilisateurId);
 }
 
 vector<int> EntrainementManager::inscrits(int entrainementId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    return listeIds(tx,
-        "SELECT utilisateur_id FROM entrainement_inscriptions WHERE entrainement_id = $1 ORDER BY utilisateur_id;",
-        entrainementId);
+    const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche) {
+        return {};
+    }
+    vector<int> ids = fiche->inscrits;
+    sort(ids.begin(), ids.end());
+    return ids;
 }
 
 ResultatScan EntrainementManager::validerPresence(const Utilisateur& responsable, int entrainementId,
@@ -288,114 +247,101 @@ ResultatScan EntrainementManager::validerPresence(const Utilisateur& responsable
 {
     exigerAdmin(responsable, "valider une presence");
 
-    joueurScanne = UtilisateurManager(m_connexion).parContenuQrCode(contenuQr);
+    FicheEntrainement& fiche = seance(entrainementId);
+    joueurScanne = UtilisateurManager(m_stockage).parContenuQrCode(contenuQr);
     if (!joueurScanne) {
         return ResultatScan::QrCodeInconnu;
     }
     const int joueurId = joueurScanne->getId();
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-
-        const bool etaitInscrit = db::exec(tx,
-            "INSERT INTO entrainement_inscriptions (entrainement_id, utilisateur_id) VALUES ($1, $2) "
-            "ON CONFLICT DO NOTHING;",
-            entrainementId, joueurId).affected_rows() == 0;
-
-        const bool dejaPresent = db::exec(tx,
-            "INSERT INTO presences (entrainement_id, utilisateur_id, scanne_par) VALUES ($1, $2, $3) "
-            "ON CONFLICT DO NOTHING;",
-            entrainementId, joueurId, responsable.getId()).affected_rows() == 0;
-
-        tx.commit();
-
-        if (dejaPresent) {
+    for (const FichePresence& presence : fiche.presences) {
+        if (presence.utilisateurId == joueurId) {
             return ResultatScan::DejaPresent;
         }
-        return etaitInscrit ? ResultatScan::PresenceValidee : ResultatScan::AjouteEtValide;
-    } catch (const pqxx::foreign_key_violation&) {
-        throw DonneeInvalide("Cet entrainement n'existe pas.");
     }
+
+    const bool etaitInscrit = contient(fiche.inscrits, joueurId);
+    if (!etaitInscrit) {
+        fiche.inscrits.push_back(joueurId);
+    }
+    fiche.presences.push_back({joueurId, DateHeure::maintenant()});
+    m_stockage.sauvegarder();
+    return etaitInscrit ? ResultatScan::PresenceValidee : ResultatScan::AjouteEtValide;
 }
 
 vector<int> EntrainementManager::presents(int entrainementId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    return listeIds(tx,
-        "SELECT utilisateur_id FROM presences WHERE entrainement_id = $1 ORDER BY scanne_le;",
-        entrainementId);
+    vector<int> ids;
+    if (const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId)) {
+        for (const FichePresence& presence : fiche->presences) {
+            ids.push_back(presence.utilisateurId);
+        }
+    }
+    return ids;
 }
 
 StatistiquesPresence EntrainementManager::statistiques(int entrainementId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    const pqxx::row ligne = db::exec(tx,
-        "SELECT (SELECT COUNT(*) FROM presences WHERE entrainement_id = $1), "
-        "       (SELECT COUNT(*) FROM entrainement_inscriptions WHERE entrainement_id = $1);",
-        entrainementId)[0];
-
     StatistiquesPresence stats;
-    stats.presents = ligne[0].as<int>();
-    stats.inscrits = ligne[1].as<int>();
+    if (const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId)) {
+        stats.presents = static_cast<int>(fiche->presences.size());
+        stats.inscrits = static_cast<int>(fiche->inscrits.size());
+    }
     return stats;
 }
 
 vector<LignePresence> EntrainementManager::feuilleDePresence(int entrainementId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
+    const FicheEntrainement* fiche = m_stockage.entrainement(entrainementId);
+    if (!fiche) {
+        return {};
+    }
 
+    UtilisateurManager utilisateurs(m_stockage);
     vector<LignePresence> feuille;
-    for (const auto& ligne : db::exec(tx,
-             "SELECT u.id, "
-             "       CASE WHEN u.prenom = '' AND u.nom = '' THEN 'licence ' || u.numero_licence "
-             "            ELSE u.prenom || ' ' || u.nom END AS nom_complet, "
-             "       COALESCE(to_char(p.scanne_le, 'HH24:MI'), '') AS heure_scan, "
-             "       (u.type_joueur = 'competition' "
-             "        OR EXISTS (SELECT 1 FROM equipe_membres m WHERE m.utilisateur_id = u.id)) AS competition "
-             "FROM entrainement_inscriptions i "
-             "JOIN utilisateurs u ON u.id = i.utilisateur_id "
-             "LEFT JOIN presences p ON p.entrainement_id = i.entrainement_id AND p.utilisateur_id = i.utilisateur_id "
-             "WHERE i.entrainement_id = $1 "
-             "ORDER BY p.scanne_le IS NULL, p.scanne_le, u.nom, u.prenom;",
-             entrainementId)) {
-        LignePresence presence;
-        presence.utilisateurId = ligne["id"].as<int>();
-        presence.nomComplet = ligne["nom_complet"].as<string>();
-        presence.heureScan = ligne["heure_scan"].as<string>();
-        presence.competition = ligne["competition"].as<bool>();
-        feuille.push_back(presence);
+    vector<pair<string, LignePresence>> absents;
+    for (const FichePresence& presence : fiche->presences) {
+        if (const FicheUtilisateur* u = m_stockage.utilisateur(presence.utilisateurId)) {
+            const Utilisateur joueur = utilisateurs.depuisFiche(*u);
+            feuille.push_back({joueur.getId(), joueur.nomComplet(),
+                                joueur.typeJoueur() == TypeJoueur::Competition, presence.scanneLe.size() >= 16 ? presence.scanneLe.substr(11, 5) : string("?")});
+        }
+    }
+    for (int id : fiche->inscrits) {
+        const FicheUtilisateur* u = m_stockage.utilisateur(id);
+        const bool present = any_of(fiche->presences.begin(), fiche->presences.end(),
+                                    [id](const FichePresence& p) { return p.utilisateurId == id; });
+        if (!u || present) {
+            continue;
+        }
+        const Utilisateur joueur = utilisateurs.depuisFiche(*u);
+        absents.push_back({joueur.getNom() + '\t' + joueur.getPrenom(),
+                           {joueur.getId(), joueur.nomComplet(), joueur.typeJoueur() == TypeJoueur::Competition, ""}});
+    }
+    sort(absents.begin(), absents.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    for (const auto& absent : absents) {
+        feuille.push_back(absent.second);
     }
     return feuille;
 }
 
 vector<int> EntrainementManager::inscriptionsDe(int utilisateurId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    return listeIds(tx,
-        "SELECT entrainement_id FROM entrainement_inscriptions WHERE utilisateur_id = $1;", utilisateurId);
+    vector<int> ids;
+    for (const FicheEntrainement& fiche : m_stockage.entrainements()) {
+        if (contient(fiche.inscrits, utilisateurId)) {
+            ids.push_back(fiche.id);
+        }
+    }
+    return ids;
 }
 
 map<int, StatistiquesPresence> EntrainementManager::statistiquesParEntrainement()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
     map<int, StatistiquesPresence> resultat;
-    for (const auto& ligne : tx.exec(
-             "SELECT e.id, "
-             "  (SELECT COUNT(*) FROM presences p WHERE p.entrainement_id = e.id), "
-             "  (SELECT COUNT(*) FROM entrainement_inscriptions i WHERE i.entrainement_id = e.id) "
-             "FROM entrainements e;")) {
-        StatistiquesPresence stats;
-        stats.presents = ligne[1].as<int>();
-        stats.inscrits = ligne[2].as<int>();
-        resultat[ligne[0].as<int>()] = stats;
+    for (const FicheEntrainement& fiche : m_stockage.entrainements()) {
+        resultat[fiche.id] = statistiques(fiche.id);
     }
     return resultat;
 }

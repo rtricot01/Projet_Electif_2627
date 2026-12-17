@@ -6,8 +6,6 @@
 
 class QrCode {
 public:
-    static bool disponible();
-
     static void afficher(const std::string& texte, std::ostream& sortie);
 
     static std::string svg(const std::string& texte);

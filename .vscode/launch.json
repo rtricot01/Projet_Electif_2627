@@ -8,9 +8,8 @@
             "program": "${workspaceFolder}/build/Debug/app.exe",
             "args": [],
             "stopAtEntry": false,
-            "cwd": "${workspaceFolder}/build/Debug",
+            "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
-            "envFile": "${workspaceFolder}/.env",
             "preLaunchTask": "Build app"
         }
     ]

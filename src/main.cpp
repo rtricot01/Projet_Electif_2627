@@ -1,9 +1,9 @@
+#include <filesystem>
 #include <iostream>
 #include <string>
 
 #include "Application.h"
-#include "Db.h"
-#include "Init.h"
+#include "Stockage.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -11,30 +11,22 @@
 
 using namespace std;
 
-int main()
+int main(int argc, char* argv[])
 {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
 
-    cout << "[1/3] Demarrage du programme...\n";
+    const filesystem::path dossier = argc > 1 ? filesystem::path(argv[1]) : filesystem::path("donnees");
 
-    try
-    {
-        string conn_str = db::connectionStringFromEnv();
+    try {
+        Stockage stockage(filesystem::absolute(dossier));
+        stockage.charger();
+        cout << "Donnees du club : " << stockage.dossier().string() << '\n';
 
-        cout << "[2/3] Tentative de connexion a la base...\n";
-        Init dbInit(conn_str);
-
-        cout << "[3/3] Creation des tables...\n";
-        dbInit.initTables();
-        cout << "Connexion etablie avec succes !\n";
-
-        Application application(conn_str);
+        Application application(stockage);
         application.lancer();
-    }
-    catch (const exception &e)
-    {
+    } catch (const exception& e) {
         cerr << "Erreur critique : " << e.what() << '\n';
         return 1;
     }

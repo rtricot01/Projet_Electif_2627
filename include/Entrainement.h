@@ -9,6 +9,7 @@
 #include "Manager.h"
 
 class Utilisateur;
+struct FicheEntrainement;
 
 enum class TypeSeance {
     Ouverte,
@@ -81,8 +82,11 @@ enum class ResultatScan {
 };
 
 class EntrainementManager : public Manager {
+private:
+    FicheEntrainement& seance(int entrainementId);
+
 public:
-    explicit EntrainementManager(std::string connexion);
+    explicit EntrainementManager(Stockage& stockage);
 
     // --- Gestion des seances (admin uniquement) ---
     Entrainement creer(const Utilisateur& auteur, const ParametresSeance& parametres);

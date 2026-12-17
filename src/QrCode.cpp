@@ -3,17 +3,9 @@
 #include <fstream>
 #include <sstream>
 
-#if defined(ASV_AVEC_QRCODEGEN)
-#  if __has_include(<qrcodegen.hpp>)
-#    include <qrcodegen.hpp>
-#  else
-#    include <qrcodegen/qrcodegen.hpp>
-#  endif
-#endif
+#include "qrcodegen.hpp"
 
 using namespace std;
-
-#if defined(ASV_AVEC_QRCODEGEN)
 
 namespace {
 qrcodegen::QrCode fabriquer(const string& texte)
@@ -21,8 +13,6 @@ qrcodegen::QrCode fabriquer(const string& texte)
     return qrcodegen::QrCode::encodeText(texte.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
 }
 }
-
-bool QrCode::disponible() { return true; }
 
 void QrCode::afficher(const string& texte, ostream& sortie)
 {
@@ -67,19 +57,3 @@ bool QrCode::exporterSvg(const string& texte, const string& cheminFichier)
     fichier << svg(texte);
     return true;
 }
-
-#else
-
-bool QrCode::disponible() { return false; }
-
-void QrCode::afficher(const string& texte, ostream& sortie)
-{
-    (void)texte;
-    sortie << "(Bibliotheque qrcodegen absente : impossible de dessiner le QR code.)\n";
-}
-
-string QrCode::svg(const string&) { return ""; }
-
-bool QrCode::exporterSvg(const string&, const string&) { return false; }
-
-#endif

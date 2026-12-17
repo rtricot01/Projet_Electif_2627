@@ -52,7 +52,7 @@ public:
 
 class MatchManager : public Manager {
 public:
-    explicit MatchManager(std::string connexion);
+    explicit MatchManager(Stockage& stockage);
 
     Match creer(const Utilisateur& auteur, const std::string& dateHeure, const std::string& lieu, int equipeId,
                 const std::string& adversaire, TypeCompetition competition, const std::string& description);

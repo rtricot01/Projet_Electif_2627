@@ -9,8 +9,8 @@ Projet électif C++ : application console de gestion de la section volley de l'I
 Le programme permet de gérer le club depuis le terminal :
 
 - **Membres** : import de la liste des joueurs depuis un fichier CSV exporté d'Excel, création du
-  compte à la première connexion avec le numéro de licence, mots de passe chiffrés (bcrypt).
-- **Équipes** : création, composition, photo de l'équipe enregistrée dans la base de données.
+  compte à la première connexion avec le numéro de licence, mots de passe hachés.
+- **Équipes** : création, composition, photo de l'équipe.
 - **Entraînements** : inscriptions avec un nombre de places limité, semaines A et B
   (priorité aux joueurs loisirs ou séances réservées aux joueurs compétition).
 - **Présences par QR code** : chaque joueur possède un QR code personnel ; au début de la séance,
@@ -20,6 +20,9 @@ Le programme permet de gérer le club depuis le terminal :
 Deux niveaux de droits : les **administrateurs** (responsables du club) gèrent tout, les **joueurs**
 consultent et s'inscrivent aux séances.
 
+Aucune installation n'est nécessaire en dehors d'un compilateur : pas de base de données ni de
+bibliothèque externe. Les données sont enregistrées dans des fichiers texte.
+
 ## Conception orientée objet
 
 | Classe | Rôle |
@@ -28,57 +31,63 @@ consultent et s'inscrivent aux séances.
 | `Equipe` / `EquipeManager` | équipe, ses joueurs et sa photo |
 | `Entrainement` / `EntrainementManager` | séance, règles d'inscription, inscriptions et présences |
 | `Match` / `MatchManager` | match, type de compétition, score par set (`ScoreSet`) |
-| `Manager` | classe mère des managers : accès à la base et vérification des droits administrateur |
+| `Manager` | classe mère des managers : accès aux données et vérification des droits administrateur |
+| `Stockage` | données du club en mémoire, lecture et écriture des fichiers |
+| `Securite` | SHA-256, hachage des mots de passe, jetons aléatoires des QR codes |
+| `DateHeure` | vérification des dates saisies et calculs d'heures |
 | `ListeJoueurs` | lecture du fichier CSV des joueurs (séparateur, encodage, colonnes) |
 | `QrCode` | dessin des QR codes dans la console et export en image SVG |
 | `Application` | interface console : menus et saisies |
-| `Init` | création des tables au démarrage |
 
 - Les objets métier (`Utilisateur`, `Equipe`, `Entrainement`, `Match`) contiennent les données
   et les règles propres à chaque objet (par exemple `Entrainement::raisonRefusInscription`).
-- Les classes `*Manager` héritent de `Manager` et regroupent les accès à la base de données.
-  Les droits sont vérifiés à cet endroit (`exigerAdmin`) et non dans les menus.
-- Les erreurs passent par des exceptions dédiées : `AccesRefuse` et `DonneeInvalide`.
+- Les classes `*Manager` héritent de `Manager`. Elles vérifient les droits (`exigerAdmin`) et les
+  données, modifient le `Stockage` puis l'enregistrent. Les menus ne contiennent aucune règle.
+- Les erreurs passent par des exceptions dédiées : `AccesRefuse`, `DonneeInvalide` et `ErreurStockage`.
 
 ## Fichiers
 
 ```
 CMakeLists.txt          compilation
-vcpkg.json              dépendances (Windows)
 include/                déclarations des classes (.h)
 src/                    implémentation (.cpp), main.cpp = point d'entrée
+externe/qrcodegen/      bibliothèque de QR codes de Nayuki (licence MIT), compilée avec le projet
 exemple/                liste de joueurs fictifs pour tester l'import
-.env.exemple            modèle du fichier de configuration de la base
 ```
-
-## Prérequis
-
-- Un compilateur C++17 et CMake 3.20 ou plus récent.
-- Les bibliothèques **libpqxx** (accès à PostgreSQL) et **qrcodegen** de Nayuki (QR codes) :
-  - Windows : installées automatiquement par **vcpkg** grâce au fichier `vcpkg.json` ;
-  - Ubuntu / Debian : `sudo apt install libpqxx-dev libqrcodegencpp-dev cmake g++`.
-- Une base de données **PostgreSQL**, au choix :
-  - gratuite en ligne sur neon.tech (créer un projet, puis copier l'adresse de connexion) ;
-  - ou installée sur l'ordinateur (`sudo apt install postgresql`).
-
-Le programme crée lui-même toutes les tables au premier lancement.
 
 ## Compilation et lancement
 
-1. Copier `.env.exemple` en `.env` à la racine du projet, puis y mettre l'adresse de la base :
-   ```
-   DATABASE_URL=postgresql://utilisateur:motdepasse@hote/base?sslmode=require
-   ```
-   (pour une base locale : `postgresql://utilisateur:motdepasse@localhost/base`)
-2. Compiler :
-   ```
-   cmake -S . -B build
-   cmake --build build
-   ```
-   Sous Windows avec vcpkg, ajouter au premier appel :
-   `-DCMAKE_TOOLCHAIN_FILE=<dossier de vcpkg>/scripts/buildsystems/vcpkg.cmake`.
-3. Lancer `build/app` (sous Windows : `build\Debug\app.exe`).
-   Avec VS Code, la configuration **Lancer AS Volley** compile puis lance le programme.
+Il faut un compilateur C++17 et CMake 3.20 ou plus récent.
+
+```
+cmake -S . -B build
+cmake --build build
+```
+
+Lancer ensuite `build/app` (sous Windows : `build\Debug\app.exe`), de préférence depuis le dossier
+du projet. Avec VS Code, la configuration **Lancer AS Volley** compile puis lance le programme.
+
+## Données
+
+Au premier lancement, le programme crée un dossier `donnees/` dans le dossier courant
+(son emplacement exact est affiché au démarrage). On peut choisir un autre dossier en le donnant
+en argument : `app chemin/vers/dossier`.
+
+| Fichier | Contenu |
+|---|---|
+| `utilisateurs.txt` | membres du club |
+| `equipes.txt` | équipes et numéros de leurs joueurs |
+| `entrainements.txt` | séances, inscrits et présences (avec l'heure du scan) |
+| `matchs.txt` | matchs et scores des sets |
+| `photos/` | photos des équipes |
+
+Ce sont des fichiers texte (une ligne par élément, colonnes séparées par des tabulations) que l'on
+peut ouvrir avec un éditeur. Chaque modification est enregistrée aussitôt ; les fichiers sont
+d'abord écrits à côté puis renommés, pour ne pas les abîmer en cas de coupure.
+Pour repartir de zéro, il suffit de supprimer le dossier `donnees/`.
+
+Les mots de passe ne sont jamais enregistrés en clair : le fichier contient un sel aléatoire et
+le résultat de 20 000 applications de SHA-256.
 
 ## Scénario de test
 
@@ -93,6 +102,7 @@ Le programme crée lui-même toutes les tables au premier lancement.
    (ou scanner l'image avec une douchette ou une application de scan). La liste des présents s'affiche.
 6. **Équipes > Créer une équipe** (choisir quelques joueurs), puis **Matchs > Créer un match**
    et **Saisir le score d'un match** (sets au format `25-20`).
+7. Quitter et relancer le programme : toutes les données sont conservées.
 
 ## Règles d'inscription aux séances
 
@@ -105,8 +115,7 @@ Le programme crée lui-même toutes les tables au premier lancement.
   - **Semaine B** : réservée aux joueurs compétition.
 - Un joueur est considéré « compétition » si la colonne `Type` du fichier l'indique
   ou s'il fait partie d'une équipe.
-- Plusieurs administrateurs peuvent scanner en même temps, et des joueurs qui s'inscrivent
-  au même moment ne peuvent pas dépasser le nombre de places : la base gère les accès simultanés.
+- On ne peut plus s'inscrire à une séance qui a commencé.
 
 ## Import de la liste des joueurs
 

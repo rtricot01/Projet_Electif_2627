@@ -1,10 +1,11 @@
 #include "Utilisateur.h"
 
-#include <iostream>
-#include <pqxx/pqxx>
+#include <algorithm>
+#include <cctype>
 #include <utility>
 
-#include "Db.h"
+#include "Securite.h"
+#include "Stockage.h"
 
 using namespace std;
 
@@ -71,24 +72,6 @@ string Utilisateur::contenuQrCode() const
 
 namespace {
 
-const char* COLONNES =
-    "id, numero_licence, nom, prenom, filiere, statut, qr_token, password IS NOT NULL AS compte_active, "
-    "type_joueur, EXISTS (SELECT 1 FROM equipe_membres m WHERE m.utilisateur_id = utilisateurs.id) AS en_equipe";
-
-Utilisateur depuisLigne(const pqxx::row& ligne)
-{
-    return Utilisateur(ligne["id"].as<int>(),
-                       ligne["numero_licence"].as<string>(),
-                       ligne["nom"].as<string>(),
-                       ligne["prenom"].as<string>(),
-                       ligne["filiere"].as<string>(),
-                       statutDepuisTexte(ligne["statut"].as<string>()),
-                       ligne["qr_token"].as<string>(),
-                       ligne["compte_active"].as<bool>(),
-                       typeJoueurDepuisTexte(ligne["type_joueur"].as<string>()),
-                       ligne["en_equipe"].as<bool>());
-}
-
 void verifierMotDePasse(const string& motDePasse)
 {
     if (motDePasse.size() < UtilisateurManager::LONGUEUR_MIN_MOT_DE_PASSE) {
@@ -97,15 +80,29 @@ void verifierMotDePasse(const string& motDePasse)
     }
 }
 
+string enMinuscules(string texte)
+{
+    transform(texte.begin(), texte.end(), texte.begin(),
+              [](unsigned char c) { return static_cast<char>(tolower(c)); });
+    return texte;
 }
 
-UtilisateurManager::UtilisateurManager(string connexion) : Manager(std::move(connexion)) {}
+}
+
+UtilisateurManager::UtilisateurManager(Stockage& stockage) : Manager(stockage) {}
+
+Utilisateur UtilisateurManager::depuisFiche(const FicheUtilisateur& fiche) const
+{
+    return Utilisateur(fiche.id, fiche.numeroLicence, fiche.nom, fiche.prenom, fiche.filiere, fiche.statut,
+                       fiche.qrToken, !fiche.motDePasse.empty(), fiche.typeJoueur,
+                       m_stockage.estDansUneEquipe(fiche.id));
+}
 
 bool UtilisateurManager::existeUnAdmin()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    return tx.exec("SELECT COUNT(*) FROM utilisateurs WHERE statut = 'admin';")[0][0].as<int>() > 0;
+    const auto& utilisateurs = m_stockage.utilisateurs();
+    return any_of(utilisateurs.begin(), utilisateurs.end(),
+                  [](const FicheUtilisateur& u) { return u.statut == Statut::Admin; });
 }
 
 optional<Utilisateur> UtilisateurManager::creerPremierAdmin(const string& numeroLicence, const string& motDePasse,
@@ -113,133 +110,127 @@ optional<Utilisateur> UtilisateurManager::creerPremierAdmin(const string& numero
                                                             const string& filiere)
 {
     verifierMotDePasse(motDePasse);
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-
-        tx.exec("LOCK TABLE utilisateurs IN SHARE ROW EXCLUSIVE MODE;");
-        if (tx.exec("SELECT COUNT(*) FROM utilisateurs WHERE statut = 'admin';")[0][0].as<int>() > 0) {
-            throw DonneeInvalide("Un compte admin existe deja : demandez-lui de vous donner les droits.");
-        }
-
-        pqxx::result res = db::exec(tx,
-            string("INSERT INTO utilisateurs (numero_licence, password, nom, prenom, filiere, statut) "
-                   "VALUES ($1, crypt($2, gen_salt('bf')), $3, $4, $5, 'admin') RETURNING ") + COLONNES + ";",
-            numeroLicence, motDePasse, nom, prenom, filiere);
-
-        tx.commit();
-        return depuisLigne(res[0]);
-    } catch (const pqxx::unique_violation&) {
+    if (existeUnAdmin()) {
+        throw DonneeInvalide("Un compte admin existe deja : demandez-lui de vous donner les droits.");
+    }
+    if (m_stockage.utilisateurParLicence(numeroLicence)) {
         return nullopt;
     }
+
+    FicheUtilisateur fiche;
+    fiche.id = Stockage::nouvelId(m_stockage.utilisateurs());
+    fiche.numeroLicence = numeroLicence;
+    fiche.nom = nom;
+    fiche.prenom = prenom;
+    fiche.filiere = filiere;
+    fiche.statut = Statut::Admin;
+    fiche.qrToken = Securite::jetonAleatoire(16);
+    fiche.motDePasse = Securite::hacherMotDePasse(motDePasse);
+    m_stockage.utilisateurs().push_back(fiche);
+    m_stockage.sauvegarder();
+    return depuisFiche(fiche);
 }
 
 ResultatImport UtilisateurManager::importerJoueurs(const Utilisateur& auteur, const vector<JoueurImporte>& joueurs)
 {
     exigerAdmin(auteur, "importer la liste des joueurs");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
     ResultatImport resultat;
     for (const JoueurImporte& joueur : joueurs) {
-        const bool ajoute = db::exec(tx,
-            "INSERT INTO utilisateurs (numero_licence, nom, prenom, filiere, type_joueur) "
-            "VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, ''), 'loisir')) "
-            "ON CONFLICT (numero_licence) DO UPDATE SET "
-            "  nom = EXCLUDED.nom, prenom = EXCLUDED.prenom, "
-            "  filiere = CASE WHEN $4 = '' THEN utilisateurs.filiere ELSE EXCLUDED.filiere END, "
-            "  type_joueur = CASE WHEN $5 = '' THEN utilisateurs.type_joueur ELSE EXCLUDED.type_joueur END "
-            "RETURNING (xmax = 0) AS ajoute;",
-            joueur.numeroLicence, joueur.nom, joueur.prenom, joueur.filiere, joueur.typeJoueur)[0][0].as<bool>();
-        ajoute ? ++resultat.ajoutes : ++resultat.misAJour;
+        FicheUtilisateur* existant = m_stockage.utilisateurParLicence(joueur.numeroLicence);
+        if (existant) {
+            existant->nom = joueur.nom;
+            existant->prenom = joueur.prenom;
+            if (!joueur.filiere.empty()) {
+                existant->filiere = joueur.filiere;
+            }
+            if (!joueur.typeJoueur.empty()) {
+                existant->typeJoueur = typeJoueurDepuisTexte(joueur.typeJoueur);
+            }
+            ++resultat.misAJour;
+            continue;
+        }
+
+        FicheUtilisateur fiche;
+        fiche.id = Stockage::nouvelId(m_stockage.utilisateurs());
+        fiche.numeroLicence = joueur.numeroLicence;
+        fiche.nom = joueur.nom;
+        fiche.prenom = joueur.prenom;
+        fiche.filiere = joueur.filiere;
+        fiche.qrToken = Securite::jetonAleatoire(16);
+        fiche.typeJoueur = typeJoueurDepuisTexte(joueur.typeJoueur);
+        m_stockage.utilisateurs().push_back(fiche);
+        ++resultat.ajoutes;
     }
-    tx.commit();
+    m_stockage.sauvegarder();
     return resultat;
 }
 
 EtatCompte UtilisateurManager::etatCompte(const string& numeroLicence)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx,
-        "SELECT password IS NOT NULL FROM utilisateurs WHERE numero_licence = $1;", numeroLicence);
-    if (res.empty()) {
+    const FicheUtilisateur* fiche = m_stockage.utilisateurParLicence(numeroLicence);
+    if (!fiche) {
         return EtatCompte::LicenceInconnue;
     }
-    return res[0][0].as<bool>() ? EtatCompte::DejaActive : EtatCompte::AActiver;
+    return fiche->motDePasse.empty() ? EtatCompte::AActiver : EtatCompte::DejaActive;
 }
 
 optional<Utilisateur> UtilisateurManager::activerCompte(const string& numeroLicence, const string& motDePasse)
 {
     verifierMotDePasse(motDePasse);
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx,
-        string("UPDATE utilisateurs SET password = crypt($2, gen_salt('bf')) "
-               "WHERE numero_licence = $1 AND password IS NULL RETURNING ") + COLONNES + ";",
-        numeroLicence, motDePasse);
-    tx.commit();
-
-    if (res.empty()) {
+    FicheUtilisateur* fiche = m_stockage.utilisateurParLicence(numeroLicence);
+    if (!fiche || !fiche->motDePasse.empty()) {
         return nullopt;
     }
-    return depuisLigne(res[0]);
+    fiche->motDePasse = Securite::hacherMotDePasse(motDePasse);
+    m_stockage.sauvegarder();
+    return depuisFiche(*fiche);
 }
 
 void UtilisateurManager::reinitialiserMotDePasse(const Utilisateur& auteur, int utilisateurId)
 {
     exigerAdmin(auteur, "reinitialiser un mot de passe");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    if (db::exec(tx, "UPDATE utilisateurs SET password = NULL WHERE id = $1;", utilisateurId).affected_rows() == 0) {
+    FicheUtilisateur* fiche = m_stockage.utilisateur(utilisateurId);
+    if (!fiche) {
         throw DonneeInvalide("Ce membre n'existe pas.");
     }
-    tx.commit();
+    fiche->motDePasse.clear();
+    m_stockage.sauvegarder();
 }
 
 optional<Utilisateur> UtilisateurManager::connecter(const string& numeroLicence, const string& motDePasse)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx,
-        string("SELECT ") + COLONNES + " FROM utilisateurs "
-        "WHERE numero_licence = $1 AND password = crypt($2, password);",
-        numeroLicence, motDePasse);
-
-    if (res.empty()) {
+    const FicheUtilisateur* fiche = m_stockage.utilisateurParLicence(numeroLicence);
+    if (!fiche || fiche->motDePasse.empty() || !Securite::verifierMotDePasse(motDePasse, fiche->motDePasse)) {
         return nullopt;
     }
-    return depuisLigne(res[0]);
+    return depuisFiche(*fiche);
 }
 
 vector<Utilisateur> UtilisateurManager::tous()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
+    vector<FicheUtilisateur> fiches = m_stockage.utilisateurs();
+    sort(fiches.begin(), fiches.end(), [](const FicheUtilisateur& a, const FicheUtilisateur& b) {
+        const string nomA = enMinuscules(a.nom), nomB = enMinuscules(b.nom);
+        return nomA != nomB ? nomA < nomB : enMinuscules(a.prenom) < enMinuscules(b.prenom);
+    });
 
     vector<Utilisateur> utilisateurs;
-    for (const auto& ligne : tx.exec(string("SELECT ") + COLONNES + " FROM utilisateurs ORDER BY nom, prenom;")) {
-        utilisateurs.push_back(depuisLigne(ligne));
+    for (const FicheUtilisateur& fiche : fiches) {
+        utilisateurs.push_back(depuisFiche(fiche));
     }
     return utilisateurs;
 }
 
 optional<Utilisateur> UtilisateurManager::parId(int id)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx, string("SELECT ") + COLONNES + " FROM utilisateurs WHERE id = $1;", id);
-    if (res.empty()) {
+    const FicheUtilisateur* fiche = m_stockage.utilisateur(id);
+    if (!fiche) {
         return nullopt;
     }
-    return depuisLigne(res[0]);
+    return depuisFiche(*fiche);
 }
 
 optional<Utilisateur> UtilisateurManager::parContenuQrCode(const string& contenuQr)
@@ -250,14 +241,12 @@ optional<Utilisateur> UtilisateurManager::parContenuQrCode(const string& contenu
     }
     const string token = contenuQr.substr(prefixe.size());
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx, string("SELECT ") + COLONNES + " FROM utilisateurs WHERE qr_token = $1;", token);
-    if (res.empty()) {
-        return nullopt;
+    for (const FicheUtilisateur& fiche : m_stockage.utilisateurs()) {
+        if (!token.empty() && fiche.qrToken == token) {
+            return depuisFiche(fiche);
+        }
     }
-    return depuisLigne(res[0]);
+    return nullopt;
 }
 
 void UtilisateurManager::changerStatut(const Utilisateur& auteur, int utilisateurId, Statut statut)
@@ -267,23 +256,24 @@ void UtilisateurManager::changerStatut(const Utilisateur& auteur, int utilisateu
         throw DonneeInvalide("Vous ne pouvez pas retirer vos propres droits admin.");
     }
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "UPDATE utilisateurs SET statut = $1 WHERE id = $2;", statutVersTexte(statut), utilisateurId);
-    tx.commit();
+    FicheUtilisateur* fiche = m_stockage.utilisateur(utilisateurId);
+    if (!fiche) {
+        throw DonneeInvalide("Ce membre n'existe pas.");
+    }
+    fiche->statut = statut;
+    m_stockage.sauvegarder();
 }
 
 void UtilisateurManager::changerTypeJoueur(const Utilisateur& auteur, int utilisateurId, TypeJoueur type)
 {
     exigerAdmin(auteur, "changer le type d'un joueur");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    if (db::exec(tx, "UPDATE utilisateurs SET type_joueur = $1 WHERE id = $2;",
-                 typeJoueurVersTexte(type), utilisateurId).affected_rows() == 0) {
+    FicheUtilisateur* fiche = m_stockage.utilisateur(utilisateurId);
+    if (!fiche) {
         throw DonneeInvalide("Ce membre n'existe pas.");
     }
-    tx.commit();
+    fiche->typeJoueur = type;
+    m_stockage.sauvegarder();
 }
 
 void UtilisateurManager::supprimer(const Utilisateur& auteur, int utilisateurId)
@@ -293,8 +283,23 @@ void UtilisateurManager::supprimer(const Utilisateur& auteur, int utilisateurId)
         throw DonneeInvalide("Vous ne pouvez pas supprimer votre propre compte.");
     }
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "DELETE FROM utilisateurs WHERE id = $1;", utilisateurId);
-    tx.commit();
+    auto& utilisateurs = m_stockage.utilisateurs();
+    utilisateurs.erase(remove_if(utilisateurs.begin(), utilisateurs.end(),
+                                 [utilisateurId](const FicheUtilisateur& u) { return u.id == utilisateurId; }),
+                       utilisateurs.end());
+
+    for (FicheEquipe& equipe : m_stockage.equipes()) {
+        equipe.membres.erase(remove(equipe.membres.begin(), equipe.membres.end(), utilisateurId),
+                             equipe.membres.end());
+    }
+    for (FicheEntrainement& seance : m_stockage.entrainements()) {
+        seance.inscrits.erase(remove(seance.inscrits.begin(), seance.inscrits.end(), utilisateurId),
+                              seance.inscrits.end());
+        seance.presences.erase(remove_if(seance.presences.begin(), seance.presences.end(),
+                                         [utilisateurId](const FichePresence& p) {
+                                             return p.utilisateurId == utilisateurId;
+                                         }),
+                               seance.presences.end());
+    }
+    m_stockage.sauvegarder();
 }

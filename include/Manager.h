@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 
+class Stockage;
 class Utilisateur;
 
 class AccesRefuse : public std::runtime_error {
@@ -18,12 +19,12 @@ public:
 
 class Manager {
 protected:
-    std::string m_connexion;
+    Stockage& m_stockage;
 
     static void exigerAdmin(const Utilisateur& auteur, const std::string& action);
 
 public:
-    explicit Manager(std::string connexion);
+    explicit Manager(Stockage& stockage);
     virtual ~Manager() = default;
 };
 

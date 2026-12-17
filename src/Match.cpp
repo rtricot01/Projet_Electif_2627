@@ -1,9 +1,10 @@
 #include "Match.h"
 
-#include <pqxx/pqxx>
+#include <algorithm>
 #include <utility>
 
-#include "Db.h"
+#include "DateHeure.h"
+#include "Stockage.h"
 #include "Utilisateur.h"
 
 using namespace std;
@@ -74,32 +75,9 @@ string Match::scoreTexte() const
 
 namespace {
 
-const char* SELECT_MATCH =
-    "SELECT id, to_char(date_heure, 'YYYY-MM-DD HH24:MI') AS date_heure, lieu, equipe_id, adversaire, "
-    "type_competition, description FROM matchs ";
-
-vector<ScoreSet> lireSets(pqxx::work& tx, int matchId)
+Match depuisFiche(const FicheMatch& f)
 {
-    vector<ScoreSet> sets;
-    for (const auto& ligne : db::exec(tx,
-             "SELECT points_equipe, points_adversaire FROM match_sets WHERE match_id = $1 ORDER BY numero;",
-             matchId)) {
-        sets.push_back({ligne[0].as<int>(), ligne[1].as<int>()});
-    }
-    return sets;
-}
-
-Match depuisLigne(pqxx::work& tx, const pqxx::row& ligne)
-{
-    const int id = ligne["id"].as<int>();
-    return Match(id,
-                 ligne["date_heure"].as<string>(),
-                 ligne["lieu"].as<string>(),
-                 ligne["equipe_id"].as<int>(),
-                 ligne["adversaire"].as<string>(),
-                 competitionDepuisTexte(ligne["type_competition"].as<string>()),
-                 ligne["description"].as<string>(),
-                 lireSets(tx, id));
+    return Match(f.id, f.dateHeure, f.lieu, f.equipeId, f.adversaire, f.competition, f.description, f.sets);
 }
 
 void verifierChamps(const string& dateHeure, const string& lieu, const string& adversaire)
@@ -124,11 +102,9 @@ void verifierSets(const vector<ScoreSet>& sets)
     }
 }
 
-const string MESSAGE_DATE = "Date invalide. Format attendu : AAAA-MM-JJ HH:MM (ex : 2026-12-03 18:30).";
-
 }
 
-MatchManager::MatchManager(string connexion) : Manager(std::move(connexion)) {}
+MatchManager::MatchManager(Stockage& stockage) : Manager(stockage) {}
 
 Match MatchManager::creer(const Utilisateur& auteur, const string& dateHeure, const string& lieu, int equipeId,
                           const string& adversaire, TypeCompetition competition, const string& description)
@@ -136,21 +112,20 @@ Match MatchManager::creer(const Utilisateur& auteur, const string& dateHeure, co
     exigerAdmin(auteur, "creer un match");
     verifierChamps(dateHeure, lieu, adversaire);
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-        const int id = db::exec(tx,
-            "INSERT INTO matchs (date_heure, lieu, equipe_id, adversaire, type_competition, description) "
-            "VALUES ($1::timestamp, $2, $3, $4, $5, $6) RETURNING id;",
-            dateHeure, lieu, equipeId, adversaire, competitionVersTexte(competition), description)[0][0].as<int>();
-        Match cree = depuisLigne(tx, db::exec(tx, string(SELECT_MATCH) + "WHERE id = $1;", id)[0]);
-        tx.commit();
-        return cree;
-    } catch (const pqxx::data_exception&) {
-        throw DonneeInvalide(MESSAGE_DATE);
-    } catch (const pqxx::foreign_key_violation&) {
+    FicheMatch fiche;
+    fiche.dateHeure = DateHeure::normaliserOuErreur(dateHeure);
+    if (!m_stockage.equipe(equipeId)) {
         throw DonneeInvalide("Cette equipe n'existe pas.");
     }
+    fiche.id = Stockage::nouvelId(m_stockage.matchs());
+    fiche.lieu = lieu;
+    fiche.equipeId = equipeId;
+    fiche.adversaire = adversaire;
+    fiche.competition = competition;
+    fiche.description = description;
+    m_stockage.matchs().push_back(fiche);
+    m_stockage.sauvegarder();
+    return depuisFiche(fiche);
 }
 
 void MatchManager::modifier(const Utilisateur& auteur, int matchId, const string& dateHeure, const string& lieu,
@@ -160,22 +135,21 @@ void MatchManager::modifier(const Utilisateur& auteur, int matchId, const string
     exigerAdmin(auteur, "modifier un match");
     verifierChamps(dateHeure, lieu, adversaire);
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-        const auto res = db::exec(tx,
-            "UPDATE matchs SET date_heure = $1::timestamp, lieu = $2, equipe_id = $3, adversaire = $4, "
-            "type_competition = $5, description = $6 WHERE id = $7;",
-            dateHeure, lieu, equipeId, adversaire, competitionVersTexte(competition), description, matchId);
-        if (res.affected_rows() == 0) {
-            throw DonneeInvalide("Ce match n'existe pas.");
-        }
-        tx.commit();
-    } catch (const pqxx::data_exception&) {
-        throw DonneeInvalide(MESSAGE_DATE);
-    } catch (const pqxx::foreign_key_violation&) {
+    FicheMatch* fiche = m_stockage.match(matchId);
+    if (!fiche) {
+        throw DonneeInvalide("Ce match n'existe pas.");
+    }
+    const string date = DateHeure::normaliserOuErreur(dateHeure);
+    if (!m_stockage.equipe(equipeId)) {
         throw DonneeInvalide("Cette equipe n'existe pas.");
     }
+    fiche->dateHeure = date;
+    fiche->lieu = lieu;
+    fiche->equipeId = equipeId;
+    fiche->adversaire = adversaire;
+    fiche->competition = competition;
+    fiche->description = description;
+    m_stockage.sauvegarder();
 }
 
 void MatchManager::enregistrerScore(const Utilisateur& auteur, int matchId, const vector<ScoreSet>& sets)
@@ -183,51 +157,42 @@ void MatchManager::enregistrerScore(const Utilisateur& auteur, int matchId, cons
     exigerAdmin(auteur, "saisir un score");
     verifierSets(sets);
 
-    try {
-        pqxx::connection conn(m_connexion);
-        pqxx::work tx(conn);
-        db::exec(tx, "DELETE FROM match_sets WHERE match_id = $1;", matchId);
-        for (size_t i = 0; i < sets.size(); ++i) {
-            db::exec(tx,
-                "INSERT INTO match_sets (match_id, numero, points_equipe, points_adversaire) VALUES ($1, $2, $3, $4);",
-                matchId, static_cast<int>(i + 1), sets[i].pointsEquipe, sets[i].pointsAdversaire);
-        }
-        tx.commit();
-    } catch (const pqxx::foreign_key_violation&) {
+    FicheMatch* fiche = m_stockage.match(matchId);
+    if (!fiche) {
         throw DonneeInvalide("Ce match n'existe pas.");
     }
+    fiche->sets = sets;
+    m_stockage.sauvegarder();
 }
 
 void MatchManager::supprimer(const Utilisateur& auteur, int matchId)
 {
     exigerAdmin(auteur, "supprimer un match");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "DELETE FROM matchs WHERE id = $1;", matchId);
-    tx.commit();
+    auto& matchs = m_stockage.matchs();
+    matchs.erase(remove_if(matchs.begin(), matchs.end(), [matchId](const FicheMatch& m) { return m.id == matchId; }),
+                 matchs.end());
+    m_stockage.sauvegarder();
 }
 
 vector<Match> MatchManager::tous()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
+    vector<FicheMatch> fiches = m_stockage.matchs();
+    stable_sort(fiches.begin(), fiches.end(),
+                [](const FicheMatch& a, const FicheMatch& b) { return a.dateHeure < b.dateHeure; });
 
     vector<Match> matchs;
-    for (const auto& ligne : tx.exec(string(SELECT_MATCH) + "ORDER BY date_heure;")) {
-        matchs.push_back(depuisLigne(tx, ligne));
+    for (const FicheMatch& fiche : fiches) {
+        matchs.push_back(depuisFiche(fiche));
     }
     return matchs;
 }
 
 optional<Match> MatchManager::parId(int matchId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx, string(SELECT_MATCH) + "WHERE id = $1;", matchId);
-    if (res.empty()) {
+    const FicheMatch* fiche = m_stockage.match(matchId);
+    if (!fiche) {
         return nullopt;
     }
-    return depuisLigne(tx, res[0]);
+    return depuisFiche(*fiche);
 }

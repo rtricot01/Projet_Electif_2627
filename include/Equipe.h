@@ -28,10 +28,14 @@ public:
 };
 
 class EquipeManager : public Manager {
+private:
+    std::vector<int> membresValides(const std::vector<int>& membres);
+    void verifierNomLibre(const std::string& nom, int equipeId);
+
 public:
     static constexpr std::size_t TAILLE_MAX_PHOTO = 5 * 1024 * 1024;
 
-    explicit EquipeManager(std::string connexion);
+    explicit EquipeManager(Stockage& stockage);
 
     static std::string typeImage(const std::string& contenu);
 

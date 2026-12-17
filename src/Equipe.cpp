@@ -1,17 +1,16 @@
 #include "Equipe.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <pqxx/pqxx>
 #include <utility>
 
-#include "Db.h"
+#include "Stockage.h"
 #include "Utilisateur.h"
 
 using namespace std;
-
-using Octets = basic_string<byte>;
+namespace fs = std::filesystem;
 
 // -------------------------------------------------------------------- Equipe
 
@@ -36,29 +35,37 @@ void verifierNom(const string& nom)
     }
 }
 
-void enregistrerMembres(pqxx::work& tx, int equipeId, const vector<int>& membres)
+Equipe depuisFiche(const Stockage& stockage, const FicheEquipe& fiche)
 {
-    db::exec(tx, "DELETE FROM equipe_membres WHERE equipe_id = $1;", equipeId);
+    return Equipe(fiche.id, fiche.nom, fiche.membres, fs::exists(stockage.cheminPhoto(fiche.id)));
+}
+
+}
+
+EquipeManager::EquipeManager(Stockage& stockage) : Manager(stockage) {}
+
+vector<int> EquipeManager::membresValides(const vector<int>& membres)
+{
+    vector<int> resultat;
     for (int utilisateurId : membres) {
-        db::exec(tx,
-            "INSERT INTO equipe_membres (equipe_id, utilisateur_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;",
-            equipeId, utilisateurId);
+        if (!m_stockage.utilisateur(utilisateurId)) {
+            throw DonneeInvalide("Un des joueurs choisis n'existe pas.");
+        }
+        resultat.push_back(utilisateurId);
     }
+    sort(resultat.begin(), resultat.end());
+    resultat.erase(unique(resultat.begin(), resultat.end()), resultat.end());
+    return resultat;
 }
 
-vector<int> lireMembres(pqxx::work& tx, int equipeId)
+void EquipeManager::verifierNomLibre(const string& nom, int equipeId)
 {
-    vector<int> membres;
-    for (const auto& ligne : db::exec(tx,
-             "SELECT utilisateur_id FROM equipe_membres WHERE equipe_id = $1 ORDER BY utilisateur_id;", equipeId)) {
-        membres.push_back(ligne[0].as<int>());
+    for (const FicheEquipe& equipe : m_stockage.equipes()) {
+        if (equipe.nom == nom && equipe.id != equipeId) {
+            throw DonneeInvalide("Une equipe s'appelle deja \"" + nom + "\".");
+        }
     }
-    return membres;
 }
-
-}
-
-EquipeManager::EquipeManager(string connexion) : Manager(std::move(connexion)) {}
 
 string EquipeManager::typeImage(const string& contenu)
 {
@@ -78,20 +85,16 @@ Equipe EquipeManager::creer(const Utilisateur& auteur, const string& nom, const 
 {
     exigerAdmin(auteur, "creer une equipe");
     verifierNom(nom);
+    verifierNomLibre(nom, 0);
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    try {
-        const int id = db::exec(tx, "INSERT INTO equipes (nom) VALUES ($1) RETURNING id;", nom)[0][0].as<int>();
-        enregistrerMembres(tx, id, membres);
-        vector<int> membresEnregistres = lireMembres(tx, id);
-        tx.commit();
-        return Equipe(id, nom, membresEnregistres, false);
-    } catch (const pqxx::unique_violation&) {
-        throw DonneeInvalide("Une equipe s'appelle deja \"" + nom + "\".");
-    } catch (const pqxx::foreign_key_violation&) {
-        throw DonneeInvalide("Un des joueurs choisis n'existe pas.");
-    }
+    FicheEquipe fiche;
+    fiche.id = Stockage::nouvelId(m_stockage.equipes());
+    fiche.nom = nom;
+    fiche.membres = membresValides(membres);
+    m_stockage.supprimerPhoto(fiche.id);
+    m_stockage.equipes().push_back(fiche);
+    m_stockage.sauvegarder();
+    return depuisFiche(m_stockage, fiche);
 }
 
 void EquipeManager::modifier(const Utilisateur& auteur, int equipeId, const string& nom, const vector<int>& membres)
@@ -99,55 +102,58 @@ void EquipeManager::modifier(const Utilisateur& auteur, int equipeId, const stri
     exigerAdmin(auteur, "modifier une equipe");
     verifierNom(nom);
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    try {
-        if (db::exec(tx, "UPDATE equipes SET nom = $1 WHERE id = $2;", nom, equipeId).affected_rows() == 0) {
-            throw DonneeInvalide("Cette equipe n'existe pas.");
-        }
-        enregistrerMembres(tx, equipeId, membres);
-        tx.commit();
-    } catch (const pqxx::unique_violation&) {
-        throw DonneeInvalide("Une equipe s'appelle deja \"" + nom + "\".");
-    } catch (const pqxx::foreign_key_violation&) {
-        throw DonneeInvalide("Un des joueurs choisis n'existe pas.");
+    FicheEquipe* fiche = m_stockage.equipe(equipeId);
+    if (!fiche) {
+        throw DonneeInvalide("Cette equipe n'existe pas.");
     }
+    verifierNomLibre(nom, equipeId);
+    fiche->membres = membresValides(membres);
+    fiche->nom = nom;
+    m_stockage.sauvegarder();
 }
 
 void EquipeManager::supprimer(const Utilisateur& auteur, int equipeId)
 {
     exigerAdmin(auteur, "supprimer une equipe");
 
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    db::exec(tx, "DELETE FROM equipes WHERE id = $1;", equipeId);
-    tx.commit();
+    auto& equipes = m_stockage.equipes();
+    equipes.erase(remove_if(equipes.begin(), equipes.end(),
+                            [equipeId](const FicheEquipe& e) { return e.id == equipeId; }),
+                  equipes.end());
+
+    for (FicheEntrainement& seance : m_stockage.entrainements()) {
+        if (seance.parametres.equipeId == equipeId) {
+            seance.parametres.equipeId.reset();
+        }
+    }
+    auto& matchs = m_stockage.matchs();
+    matchs.erase(remove_if(matchs.begin(), matchs.end(),
+                           [equipeId](const FicheMatch& m) { return m.equipeId == equipeId; }),
+                 matchs.end());
+
+    m_stockage.sauvegarder();
+    m_stockage.supprimerPhoto(equipeId);
 }
 
 vector<Equipe> EquipeManager::toutes()
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
+    vector<FicheEquipe> fiches = m_stockage.equipes();
+    sort(fiches.begin(), fiches.end(), [](const FicheEquipe& a, const FicheEquipe& b) { return a.nom < b.nom; });
 
     vector<Equipe> equipes;
-    for (const auto& ligne : tx.exec("SELECT id, nom, photo IS NOT NULL AS a_photo FROM equipes ORDER BY nom;")) {
-        const int id = ligne["id"].as<int>();
-        equipes.emplace_back(id, ligne["nom"].as<string>(), lireMembres(tx, id), ligne["a_photo"].as<bool>());
+    for (const FicheEquipe& fiche : fiches) {
+        equipes.push_back(depuisFiche(m_stockage, fiche));
     }
     return equipes;
 }
 
 optional<Equipe> EquipeManager::parId(int equipeId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx,
-        "SELECT id, nom, photo IS NOT NULL AS a_photo FROM equipes WHERE id = $1;", equipeId);
-    if (res.empty()) {
+    const FicheEquipe* fiche = m_stockage.equipe(equipeId);
+    if (!fiche) {
         return nullopt;
     }
-    return Equipe(equipeId, res[0]["nom"].as<string>(), lireMembres(tx, equipeId), res[0]["a_photo"].as<bool>());
+    return depuisFiche(m_stockage, *fiche);
 }
 
 void EquipeManager::definirPhoto(const Utilisateur& auteur, int equipeId, const string& cheminFichier)
@@ -174,27 +180,18 @@ void EquipeManager::definirPhotoDepuisOctets(const Utilisateur& auteur, int equi
     if (typeImage(contenu).empty()) {
         throw DonneeInvalide("Le fichier doit etre une image JPEG, PNG ou WebP.");
     }
-    const Octets photo(reinterpret_cast<const byte*>(contenu.data()), contenu.size());
-
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-    if (db::exec(tx, "UPDATE equipes SET photo = $1 WHERE id = $2;", photo, equipeId).affected_rows() == 0) {
+    if (!m_stockage.equipe(equipeId)) {
         throw DonneeInvalide("Cette equipe n'existe pas.");
     }
-    tx.commit();
+    m_stockage.enregistrerPhoto(equipeId, contenu);
 }
 
 optional<string> EquipeManager::photo(int equipeId)
 {
-    pqxx::connection conn(m_connexion);
-    pqxx::work tx(conn);
-
-    pqxx::result res = db::exec(tx, "SELECT photo FROM equipes WHERE id = $1 AND photo IS NOT NULL;", equipeId);
-    if (res.empty()) {
+    if (!m_stockage.equipe(equipeId)) {
         return nullopt;
     }
-    const Octets octets = res[0][0].as<Octets>();
-    return string(reinterpret_cast<const char*>(octets.data()), octets.size());
+    return m_stockage.lirePhoto(equipeId);
 }
 
 bool EquipeManager::exporterPhoto(int equipeId, const string& cheminFichier)

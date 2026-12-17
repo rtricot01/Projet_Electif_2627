@@ -11,6 +11,8 @@
 #include "Match.h"
 #include "Utilisateur.h"
 
+class Stockage;
+
 class Application {
 private:
     UtilisateurManager m_utilisateurs;
@@ -82,7 +84,7 @@ private:
     std::string nomEquipe(std::optional<int> equipeId);
 
 public:
-    explicit Application(const std::string& connexion);
+    explicit Application(Stockage& stockage);
 
     void lancer();
 };

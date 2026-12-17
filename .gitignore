@@ -7,5 +7,5 @@ out/
 *.ilk
 *.exe
 
-# Fichiers de configuration locale avec des secrets
-.env
+# Donnees du club (creees au lancement)
+donnees/

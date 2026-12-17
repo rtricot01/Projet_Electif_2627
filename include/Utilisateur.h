@@ -7,6 +7,8 @@
 
 #include "Manager.h"
 
+struct FicheUtilisateur;
+
 enum class Statut { Client, Admin };
 
 std::string statutVersTexte(Statut statut);
@@ -79,7 +81,9 @@ class UtilisateurManager : public Manager {
 public:
     static constexpr std::size_t LONGUEUR_MIN_MOT_DE_PASSE = 6;
 
-    explicit UtilisateurManager(std::string connexion);
+    explicit UtilisateurManager(Stockage& stockage);
+
+    Utilisateur depuisFiche(const FicheUtilisateur& fiche) const;
 
     bool existeUnAdmin();
 
