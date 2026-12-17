@@ -91,7 +91,8 @@ Le programme crée lui-même toutes les tables au premier lancement.
    (**Mon profil et mon QR code**) et noter le code affiché sous l'image (`ASVOLLEY:...`).
 5. Se reconnecter en administrateur : **Entraînements > Scanner les QR codes**, saisir ce code
    (ou scanner l'image avec une douchette ou une application de scan). La liste des présents s'affiche.
-6. **Matchs > Créer un match**, puis **Saisir le score d'un match** (sets au format `25-20`).
+6. **Équipes > Créer une équipe** (choisir quelques joueurs), puis **Matchs > Créer un match**
+   et **Saisir le score d'un match** (sets au format `25-20`).
 
 ## Règles d'inscription aux séances
 
