@@ -251,6 +251,7 @@ void Application::monQrCode()
     titre("MON QR CODE");
     cout << "Montrez ce QR code au responsable au debut de chaque entrainement.\n\n";
     QrCode::afficher(m_connecte->contenuQrCode(), cout);
+    cout << "\nCode (pour une saisie au clavier) : " << m_connecte->contenuQrCode() << '\n';
 
     if (QrCode::disponible() && confirmer("Enregistrer aussi le QR code dans un fichier SVG ?")) {
         const string chemin = "qrcode_" + m_connecte->getNumeroLicence() + ".svg";

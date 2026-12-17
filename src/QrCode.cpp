@@ -74,8 +74,8 @@ bool QrCode::disponible() { return false; }
 
 void QrCode::afficher(const string& texte, ostream& sortie)
 {
-    sortie << "(Bibliotheque qrcodegen absente : impossible de dessiner le QR code.)\n"
-           << "Contenu du QR code : " << texte << '\n';
+    (void)texte;
+    sortie << "(Bibliotheque qrcodegen absente : impossible de dessiner le QR code.)\n";
 }
 
 string QrCode::svg(const string&) { return ""; }
